@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iGate Telemetry</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --ink: #1c2430; --muted: #64707d; --line: #dfe4ea;
+    --water: #3b82c4; --water-soft: #cfe3f5; --gate: #48525e; --ground: #b9a68a;
+    --accent: #0f6cbd; --ok: #2e7d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161b; --card: #1b2128; --ink: #e6ebf0; --muted: #98a3ae; --line: #2c343d;
+      --water: #4f9ad9; --water-soft: #1f3a52; --gate: #aab4bf; --ground: #6b5d48;
+      --accent: #5aa7ea; --ok: #5cc48a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", "Noto Sans Thai", Tahoma, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 20px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); }
+  label.toggle { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  main { padding: 20px 24px 40px; max-width: 1400px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 28px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 12px; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  .card-head h3 { margin: 0; font-size: 17px; }
+  .badge { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+  svg.section { width: 100%; height: auto; display: block; margin: 4px 0 8px; }
+  .viz { position: relative; margin: 4px 0 8px; }
+  .viz.three { height: 210px; border-radius: 8px; overflow: hidden; background: linear-gradient(var(--bg), var(--card)); cursor: grab; }
+  .viz.three:active { cursor: grabbing; }
+  .viz canvas { display: block; width: 100% !important; height: 100% !important; }
+  .viz .tag { position: absolute; top: 6px; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--card); color: var(--ink); opacity: .9; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .viz .tag.up { left: 6px; } .viz .tag.dn { right: 6px; }
+  .viz .tag.mid { top: auto; bottom: 6px; left: 50%; transform: translateX(-50%); color: var(--muted); }
+  body.mode-2d .viz-3d, body.mode-3d .viz-2d { display: none; }
+  .seg { display: inline-flex; border: 1px solid var(--accent); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--accent); padding: 7px 14px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .seg button:disabled { opacity: .4; cursor: not-allowed; }
+  .metric { display: grid; grid-template-columns: 74px 1fr 58px; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; }
+  .metric .name { color: var(--muted); }
+  .metric .val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bar { position: relative; height: 18px; }
+  .bar .track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: var(--water-soft); }
+  .bar .dot { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--water); border: 2px solid var(--card); transition: left .4s ease; }
+  .bar .lo, .bar .hi { position: absolute; top: 12px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar .lo { left: 0; } .bar .hi { right: 0; }
+  .metric.na .val { color: var(--muted); font-weight: 400; }
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; background: var(--bg); }
+  tr:last-child td { border-bottom: 0; }
+  .api { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 16px; font-size: 14px; }
+  .api div { padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; flex-wrap: wrap; }
+  .api div:last-child { border-bottom: 0; }
+  .api code { font-family: Consolas, monospace; color: var(--accent); word-break: break-all; }
+  .api div > span { color: var(--muted); }
+  .api-table td, .api-table th { text-align: left; }
+  .api-table a { color: var(--accent); font-family: Consolas, monospace; font-size: 12px; }
+  .api a { color: inherit; text-decoration: none; }
+  .api a:hover code { text-decoration: underline; }
+  .error { color: #c0392b; font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>iGate Telemetry</h1>
+  <span class="meta" id="status">กำลังโหลด…</span>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="มุมมอง">
+    <button type="button" data-mode="2d">2D</button>
+    <button type="button" data-mode="3d">3D</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="auto" checked> อัปเดตอัตโนมัติ</label>
+</header>
+
+<main>
+  <div class="grid" id="gates"></div>
+  <p class="note">โมเดล 3D เป็นภาพจำลอง (ลากเมาส์เพื่อหมุน, เลื่อนล้อเพื่อซูม): ระดับน้ำและระยะเปิดบานวาดตามมาตราส่วนเมตรของแต่ละประตู ส่วนพื้นธรณีประตูและขนาดช่องน้ำไม่ได้มาจากข้อมูลจริง แถบใต้ภาพแสดงค่าปัจจุบันเทียบกับช่วง min–max ใน Excel</p>
+
+  <h2>ช่วงค่าจาก Excel (ชีต iGateTelemerty)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Gate_Name</th><th>Min_US.WL (m)</th><th>Max_US.WL (m)</th>
+          <th>Min_Delta(H)</th><th>Max_Delta(H)</th>
+          <th>Min_DSWL</th><th>Max_DSWL</th>
+          <th>Min_Gate_opening1</th><th>Max_Gate_opening1</th>
+          <th>Min_Gate_opening2</th><th>Max_Gate_opening2</th>
+        </tr>
+      </thead>
+      <tbody id="config"></tbody>
+    </table>
+  </div>
+
+  <h2>API</h2>
+  <p class="note" style="margin-top:0">ค่าถูกสุ่มใหม่ทุก 15 นาที ทุก URL ใช้ GET และตอบเป็น JSON</p>
+  <div class="api" id="api-list"></div>
+  <h2>API แยกตามประตู</h2>
+  <div class="table-wrap">
+    <table class="api-table">
+      <thead><tr><th>Gate</th><th>ช่วงค่าจาก Excel</th><th>ค่าล่าสุด</th><th>ประวัติ</th></tr></thead>
+      <tbody id="api-gates"></tbody>
+    </table>
+  </div>
+</main>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (v) => (v == null ? '–' : Number(v).toFixed(2));
+
+let gates = [];
+let timer = null;
+
+function pct(v, lo, hi) {
+  if (v == null || lo == null || hi == null || hi === lo) return 50;
+  return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+}
+
+function metricRow(label, value, lo, hi) {
+  if (value == null) {
+    return `<div class="metric na"><span class="name">${label}</span><span class="bar"></span><span class="val">ไม่มีบาน</span></div>`;
+  }
+  return `<div class="metric">
+    <span class="name">${label}</span>
+    <span class="bar" title="ช่วง ${fmt(lo)} – ${fmt(hi)} m">
+      <span class="track"></span>
+      <span class="dot" style="left:${pct(value, lo, hi)}%"></span>
+      <span class="lo">${fmt(lo)}</span><span class="hi">${fmt(hi)}</span>
+    </span>
+    <span class="val">${fmt(value)}</span>
+  </div>`;
+}
+
+function sectionSvg(g, t) {
+  // Schematic cross-section. Vertical scale per gate: floor (schematic) to max USWL.
+  const W = 300, H = 140, top = 14, bottom = H - 16;
+  const hiLevel = g.max_uswl + 0.3;
+  const floor = g.min_dswl - 1.6;
+  const y = (v) => top + ((hiLevel - v) / (hiLevel - floor)) * (bottom - top);
+  const yU = y(t.uswl), yD = y(t.dswl);
+  const gx = 142, gw = 16;
+
+  const leaves = (t.gate_opening2 == null ? [t.gate_opening1] : [t.gate_opening1, t.gate_opening2]);
+  const lw = leaves.length === 1 ? gw : gw / 2 - 1;
+  const leafSvg = leaves.map((open, i) => {
+    const x = gx + i * (lw + 2);
+    const yLeafBottom = y(floor + open);
+    return `<rect x="${x}" y="${top - 6}" width="${lw}" height="${yLeafBottom - top + 6}" fill="var(--gate)" rx="1"/>
+            <rect x="${x}" y="${yLeafBottom}" width="${lw}" height="${bottom - yLeafBottom}" fill="var(--water)" opacity=".55"/>`;
+  }).join('');
+
+  const midY = (yU + yD) / 2;
+  return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ภาพตัดขวาง ${esc(g.gate_name)}">
+    <rect x="0" y="${yU}" width="${gx}" height="${bottom - yU}" fill="var(--water)" opacity=".85"/>
+    <rect x="${gx + gw}" y="${yD}" width="${W - gx - gw}" height="${bottom - yD}" fill="var(--water)" opacity=".85"/>
+    ${leafSvg}
+    <rect x="0" y="${bottom}" width="${W}" height="${H - bottom}" fill="var(--ground)"/>
+    <text x="6" y="${yU - 4}" font-size="11" fill="var(--ink)">USWL ${fmt(t.uswl)}</text>
+    <text x="${W - 6}" y="${yD - 4}" font-size="11" fill="var(--ink)" text-anchor="end">DSWL ${fmt(t.dswl)}</text>
+    <line x1="${gx + gw + 8}" y1="${yU}" x2="${gx + gw + 8}" y2="${yD}" stroke="var(--ink)" stroke-width="1"/>
+    <line x1="${gx + gw + 4}" y1="${yU}" x2="${gx + gw + 12}" y2="${yU}" stroke="var(--ink)" stroke-width="1"/>
+    <text x="${gx + gw + 14}" y="${midY + 4}" font-size="11" fill="var(--ink)">ΔH ${fmt(t.delta_h)}</text>
+  </svg>`;
+}
+
+// ---------- 3D gate model (Three.js) ----------
+
+let THREE = null;
+let OrbitControls = null;
+
+async function load3D() {
+  try {
+    THREE = await import('three');
+    ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  } catch (err) {
+    console.warn('โหลด Three.js ไม่ได้ ใช้ภาพ 2D แทน:', err);
+    THREE = null;
+  }
+}
+
+const CH_WIDTH = 4;    // channel width (m), schematic
+const REACH = 7;       // length of upstream / downstream reach shown (m)
+const LEAF_T = 0.22;   // gate leaf thickness (m)
+
+class Gate3D {
+  constructor(container, g) {
+    this.container = container;
+    this.g = g;
+    this.floor = g.min_dswl - 1.6;                 // schematic sill level
+    this.wallH = g.max_uswl + 0.4 - this.floor;    // wall top above sill
+    this.visible = true;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+    this.renderer = renderer;
+
+    const scene = new THREE.Scene();
+    this.scene = scene;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(6, 12, 8);
+    scene.add(sun);
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
+    camera.position.set(14, this.wallH + 7, 16); // default: oblique view from the right (downstream side)
+    this.camera = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, this.wallH * 0.45, 0);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+    controls.minDistance = 8;
+    controls.maxDistance = 40;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.update();
+    controls.saveState();
+    renderer.domElement.addEventListener('dblclick', () => controls.reset()); // double-click: back to default view
+    this.controls = controls;
+
+    this.buildStructure();
+    this.state = null;   // current animated values
+    this.target = null;  // latest telemetry values
+
+    this.resize();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(container);
+    this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; });
+    this.io.observe(container);
+  }
+
+  buildStructure() {
+    const g = this.g;
+    const s = this.scene;
+    const concrete = new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.9 });
+    const concreteGlass = new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.9, transparent: true, opacity: 0.18, depthWrite: false });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xe0962f, metalness: 0.3, roughness: 0.5 });
+    const water = new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72 });
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      s.add(m);
+      return m;
+    };
+    const H = this.wallH, W = CH_WIDTH, L = REACH * 2;
+
+    // channel floor and side walls (near wall see-through so the water stays visible)
+    box(L, 0.3, W + 1.2, concrete, 0, -0.15, 0);
+    box(L, H, 0.5, concrete, 0, H / 2, -(W / 2 + 0.25));
+    box(L, H, 0.5, concreteGlass, 0, H / 2, W / 2 + 0.25);
+
+    // gate piers, centre pier for twin-leaf gates, and the hoist deck on top
+    const pierH = H + 1.4;
+    box(1.0, pierH, 0.7, concrete, 0, pierH / 2, -(W / 2 + 0.35));
+    box(1.0, pierH, 0.7, concrete, 0, pierH / 2, W / 2 + 0.35);
+    const twin = g.gate_count >= 2;
+    if (twin) box(1.0, pierH, 0.4, concrete, 0, pierH / 2, 0);
+    box(1.2, 0.3, W + 1.6, concrete, 0, pierH + 0.15, 0);
+
+    // gate leaves (one per opening) with a jet of water underneath each
+    const leafW = twin ? (W - 0.4) / 2 : W;
+    const leafZ = twin ? [-(W / 4 + 0.1), W / 4 + 0.1] : [0];
+    this.leafH = H - 0.2;
+    this.leaves = leafZ.map((z) => box(LEAF_T, this.leafH, leafW - 0.05, steel, 0.25, 0, z));
+    const jetGeo = new THREE.BoxGeometry(1.0, 1, leafW - 0.05);
+    jetGeo.translate(0, 0.5, 0);
+    this.jets = leafZ.map((z) => {
+      const m = new THREE.Mesh(jetGeo, water);
+      m.position.set(0, 0, z);
+      s.add(m);
+      return m;
+    });
+
+    // upstream / downstream water bodies (unit height, scaled to depth)
+    const waterGeo = new THREE.BoxGeometry(REACH - 0.5, 1, W);
+    waterGeo.translate(0, 0.5, 0);
+    this.waterUp = new THREE.Mesh(waterGeo, water);
+    this.waterUp.position.set(-(REACH / 2 + 0.25), 0, 0);
+    this.waterDn = new THREE.Mesh(waterGeo, water);
+    this.waterDn.position.set(REACH / 2 + 0.25, 0, 0);
+    s.add(this.waterUp, this.waterDn);
+
+    // flow-direction arrow on the upstream water surface
+    this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-REACH + 0.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
+    s.add(this.arrow);
+  }
+
+  setTelemetry(t) {
+    const rel = (v) => Math.max(0.05, v - this.floor);
+    const opens = [t.gate_opening1, t.gate_opening2 ?? t.gate_opening1];
+    this.target = { up: rel(t.uswl), dn: rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? 0) };
+    if (!this.state) this.state = structuredClone(this.target);
+  }
+
+  resize() {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  frame(time) {
+    if (!this.visible || !this.state) return;
+    const k = 0.08, st = this.state, tg = this.target;
+    st.up += (tg.up - st.up) * k;
+    st.dn += (tg.dn - st.dn) * k;
+    st.open = st.open.map((o, i) => o + (tg.open[i] - o) * k);
+
+    const wave = Math.sin(time / 600) * 0.015;
+    this.waterUp.scale.y = st.up + wave;
+    this.waterDn.scale.y = st.dn - wave;
+    this.arrow.position.y = st.up + 0.05;
+    this.leaves.forEach((leaf, i) => { leaf.position.y = st.open[i] + this.leafH / 2; });
+    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up)); });
+
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    this.ro.disconnect();
+    this.io.disconnect();
+    this.controls.dispose();
+    this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
+
+// ---------- gate cards ----------
+
+const cards = new Map(); // gate_name -> { el, viz, metrics, badge, model, configKey }
+
+function rangeKey(g) {
+  return JSON.stringify(g);
+}
+
+function ensureCard(g) {
+  let c = cards.get(g.gate_name);
+  if (c && c.configKey !== rangeKey(g)) { // Excel ranges changed: rebuild the model
+    if (c.model) c.model.dispose();
+    c.el.remove();
+    cards.delete(g.gate_name);
+    c = null;
+  }
+  if (c) return c;
+
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.innerHTML = `<div class="card-head"><h3></h3><span class="badge"></span></div>
+    <div class="viz viz-3d three" title="ลากเพื่อหมุน, ล้อเมาส์เพื่อซูม, ดับเบิลคลิกเพื่อกลับมุมเริ่มต้น"></div>
+    <div class="viz viz-2d"></div><div class="metrics"></div>`;
+  el.querySelector('h3').textContent = g.gate_name;
+  const viz3d = el.querySelector('.viz-3d');
+  $('gates').appendChild(el);
+
+  let model = null;
+  if (THREE) {
+    try {
+      model = new Gate3D(viz3d, g);
+      viz3d.insertAdjacentHTML('beforeend', '<span class="tag up"></span><span class="tag dn"></span><span class="tag mid"></span>');
+    } catch (err) {
+      console.warn('สร้างโมเดล 3D ไม่ได้ ใช้ภาพ 2D แทน:', err);
+      model = null;
+    }
+  }
+  if (!model) { viz3d.remove(); set3DAvailable(false); }
+  c = { el, viz3d, viz2d: el.querySelector('.viz-2d'), metrics: el.querySelector('.metrics'), badge: el.querySelector('.badge'), model, configKey: rangeKey(g) };
+  cards.set(g.gate_name, c);
+  return c;
+}
+
+function renderCards(telemetry) {
+  const byName = Object.fromEntries(gates.map((g) => [g.gate_name, g]));
+  const seen = new Set();
+  for (const t of telemetry) {
+    const g = byName[t.gate_name];
+    if (!g) continue;
+    seen.add(t.gate_name);
+    const c = ensureCard(g);
+    c.badge.textContent = `${t.gate_count} บาน`;
+    if (c.model) {
+      c.model.setTelemetry(t);
+      c.viz3d.querySelector('.tag.up').textContent = `เหนือน้ำ USWL ${fmt(t.uswl)}`;
+      c.viz3d.querySelector('.tag.dn').textContent = `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
+      c.viz3d.querySelector('.tag.mid').textContent = `ΔH ${fmt(t.delta_h)} m`;
+    }
+    c.viz2d.innerHTML = sectionSvg(g, t);
+    c.metrics.innerHTML = `
+      ${metricRow('USWL', t.uswl, g.min_uswl, g.max_uswl)}
+      ${metricRow('ΔH', t.delta_h, g.min_delta_h, g.max_delta_h)}
+      ${metricRow('DSWL', t.dswl, g.min_dswl, g.max_dswl)}
+      ${metricRow('เปิดบาน 1', t.gate_opening1, g.min_gate_opening1, g.max_gate_opening1)}
+      ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1)}`;
+  }
+  for (const [name, c] of cards) { // gates removed from Excel
+    if (!seen.has(name)) { if (c.model) c.model.dispose(); c.el.remove(); cards.delete(name); }
+  }
+}
+
+function animate(time) {
+  if (viewMode === '3d') for (const c of cards.values()) if (c.model) c.model.frame(time);
+  requestAnimationFrame(animate);
+}
+
+// ---------- 3D / 2D view toggle (remembered in localStorage) ----------
+
+let preferredMode = localStorage.getItem('igate-view') === '3d' ? '3d' : '2d'; // 2D by default
+let viewMode = preferredMode;
+let has3D = true;
+
+function setViewMode(mode) {
+  preferredMode = mode;
+  localStorage.setItem('igate-view', mode);
+  viewMode = has3D ? mode : '2d';
+  document.body.classList.toggle('mode-3d', viewMode === '3d');
+  document.body.classList.toggle('mode-2d', viewMode === '2d');
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === viewMode));
+}
+
+function set3DAvailable(ok) {
+  if (has3D === ok) return;
+  has3D = ok;
+  const btn = document.querySelector('.seg button[data-mode="3d"]');
+  btn.disabled = !ok;
+  btn.title = ok ? '' : 'โหลด Three.js ไม่ได้ (ต้องต่ออินเทอร์เน็ต)';
+  setViewMode(preferredMode);
+}
+
+document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => setViewMode(b.dataset.mode)));
+setViewMode(viewMode);
+
+function renderConfig() {
+  $('config').innerHTML = gates.map((g) => `<tr>
+    <td>${esc(g.gate_name)}</td><td>${fmt(g.min_uswl)}</td><td>${fmt(g.max_uswl)}</td>
+    <td>${fmt(g.min_delta_h)}</td><td>${fmt(g.max_delta_h)}</td>
+    <td>${fmt(g.min_dswl)}</td><td>${fmt(g.max_dswl)}</td>
+    <td>${fmt(g.min_gate_opening1)}</td><td>${fmt(g.max_gate_opening1)}</td>
+    <td>${g.min_gate_opening2 == null ? 'no second gate' : fmt(g.min_gate_opening2)}</td>
+    <td>${g.max_gate_opening2 == null ? 'no second gate' : fmt(g.max_gate_opening2)}</td>
+  </tr>`).join('');
+}
+
+function setStatus(telemetry) {
+  const ts = telemetry[0] && telemetry[0].timestamp;
+  $('status').textContent = ts ? 'อัปเดตล่าสุด ' + new Date(ts).toLocaleString('th-TH') : 'ยังไม่มีข้อมูล';
+  $('status').classList.remove('error');
+}
+
+function showError(err) {
+  $('status').textContent = 'ติดต่อเซิร์ฟเวอร์ไม่ได้: ' + err.message;
+  $('status').classList.add('error');
+}
+
+async function getJson(url, opts) {
+  const res = await fetch(url, { cache: 'no-store', ...opts });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+async function loadGates() {
+  gates = (await getJson('api/gates.json')).gates;
+  renderConfig();
+  renderApiList();
+}
+
+async function loadTelemetry() {
+  try {
+    await loadGates(); // picks up edits to the Excel file
+    const data = await getJson('api/telemetry.json');
+    renderCards(data.telemetry);
+    setStatus(data.telemetry);
+  } catch (err) { showError(err); }
+}
+
+// ---------- API list with full URLs ----------
+
+const apiUrl = (rel) => new URL(rel, location.href).href;
+
+function renderApiList() {
+  const example = gates[0] ? gates[0].gate_name : 'iGate1';
+  const rows = [
+    ['api/gates.json', 'ช่วงค่าของทุกประตูจาก Excel'],
+    [`api/gates/${example}.json`, `ช่วงค่าของประตูเดียว (เปลี่ยน ${example} เป็นชื่อประตูอื่นได้)`],
+    ['api/telemetry.json', 'ค่าที่สุ่มล่าสุดของทุกประตู'],
+    [`api/telemetry/${example}.json`, 'ค่าที่สุ่มล่าสุดของประตูเดียว'],
+    [`api/telemetry/${example}/history.json`, 'ประวัติค่าที่สุ่ม 100 ครั้งล่าสุด'],
+  ];
+  $('api-list').innerHTML = rows.map(([rel, desc]) => {
+    const url = apiUrl(rel);
+    return `<div><a href="${esc(url)}" target="_blank" rel="noopener"><code>${esc(url)}</code></a><span>${desc}</span></div>`;
+  }).join('');
+
+  const link = (rel) => { const u = apiUrl(rel); return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`; };
+  $('api-gates').innerHTML = gates.map((g) => {
+    const n = encodeURIComponent(g.gate_name);
+    return `<tr><td>${esc(g.gate_name)}</td><td>${link(`api/gates/${n}.json`)}</td><td>${link(`api/telemetry/${n}.json`)}</td><td>${link(`api/telemetry/${n}/history.json`)}</td></tr>`;
+  }).join('');
+}
+
+function setAuto(on) {
+  clearInterval(timer);
+  if (on) timer = setInterval(loadTelemetry, 30000);
+}
+$('auto').addEventListener('change', (e) => setAuto(e.target.checked));
+
+load3D().then(() => {
+  if (!THREE) set3DAvailable(false);
+  loadTelemetry();
+  setAuto(true);
+  requestAnimationFrame(animate);
+});
+</script>
+</body>
+</html>

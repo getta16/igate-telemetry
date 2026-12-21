@@ -1,0 +1,6 @@
+node_modules/
+site/
+# The source workbook stays local; its gate ranges are published via data/gates.json (npm run build).
+iGateTelemetry.xlsx
+*.xlsx
+~$*
