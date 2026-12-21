@@ -16,6 +16,30 @@
 ฟิลด์ช่วงค่า: `min_uswl`, `max_uswl`, `min_delta_h`, `max_delta_h`, `min_dswl`, `max_dswl` (คำนวณจาก USWL − ΔH),
 `min_gate_opening1`, `max_gate_opening1`, `min_gate_opening2`, `max_gate_opening2` (`null` = ไม่มีบานที่ 2), `gate_count`
 
+## mGate (หน้า `mgate.html`)
+
+มี 6 ประตู (mGate1–6) **ตอนนี้รอข้อมูลจริงจากอาจารย์** หน้าเว็บจึงแสดงสถานะ "รอข้อมูล" และ API ตอบ `"pending": true` และค่าเป็น `null`
+
+API ใช้รูปแบบเดียวกับ iGate แต่ขึ้นต้นด้วย `api/mgate/` เช่น `api/mgate/gates.json`, `api/mgate/telemetry/mGate1.json`
+และมีเพิ่ม `api/mgate/dataset.json`, `api/mgate/dataset/{gate}.json` = ทุกแถวที่ app script สร้าง (เหมือนชีต `Generated_Data`)
+
+กติกาของ mGate ทำตาม app script `generateGateDataset` (ดู `lib/mgate.js`):
+- รูปแบบชีต `Sheet1`: แถว 1 หัวตาราง, แถว 2 ชื่อคอลัมน์, ข้อมูลเริ่มแถว 3 คอลัมน์ A–K =
+  Gate, Min_USWL, Max_USWL, Min_Delta_H, Max_Delta_H, DSWL (ไม่ใช้), Min_Go1, Max_Go1, Go2, Go3, Sill_Elev
+- `not generate` ที่ USWL หรือ Go1 = ไม่สร้างข้อมูลประตูนั้น, ที่ Delta_H = ไม่มีกฎ ΔH (DSWL = USWL − 0.5)
+- Max_Delta_H เป็นตัวเลข หรือ `USWL-Sill_Elev-0.5`
+- Go2 = `same as Go1` / ตัวเลข / `no second gate`, Go3 = `same as Go2` / `same as Go1` / ตัวเลข / `no third gate`
+- Flow_Regime: DSWL > Sill_Elev = `Submerged_Check`, ไม่งั้น `Free_Or_Sill`
+- ระยะห่าง (STEP_USWL 0.5, STEP_DELTA 0.25, STEP_DSWL 0.5, STEP_GO1 0.5) แก้ได้ที่ `steps` ใน `data/mgates.json` หรือ `lib/sites.js`
+- ค่าล่าสุด (telemetry) = สุ่ม 1 แถวจาก dataset ของแต่ละประตู ทุก 15 นาที
+
+เมื่อได้ข้อมูลแล้ว:
+1. บันทึกไฟล์ Google Sheet ของ mGate เป็น `mGateTelemetry.xlsx` (ชีตชื่อ `Sheet1` ถ้าไม่ตรงจะใช้ชีตแรก) วางไว้ในโฟลเดอร์โปรเจกต์
+2. รัน `npm run build` ซึ่งจะเขียน `data/mgates.json`
+3. commit และ push `data/mgates.json`
+
+ถ้าจำนวนประตูต่างจาก 6 (สคริปต์อ่านแถว 3–8) ระบบอ่านทุกแถวที่มีชื่อประตูต่อจากแถว 3 ไม่ต้องแก้โค้ด
+
 ## รันในเครื่อง
 
 ```

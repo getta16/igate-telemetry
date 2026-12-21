@@ -1,7 +1,9 @@
 {
+  "site": "igate",
   "source": "iGateTelemetry.xlsx",
   "sheet": "iGateTelemerty",
   "unit": "m",
+  "pending": false,
   "gates": [
     {
       "gate_name": "iGate1",

@@ -72,11 +72,22 @@
   .api a:hover code { text-decoration: underline; }
   .error { color: #c0392b; font-weight: 600; }
   .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  nav.sites { display: inline-flex; gap: 4px; }
+  nav.sites a { color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 12px; border-radius: 6px; }
+  nav.sites a:hover { color: var(--ink); background: var(--bg); }
+  nav.sites a.on { color: var(--ink); background: var(--bg); font-weight: 600; }
+  .pending-banner { background: var(--card); border: 1px dashed var(--accent); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; font-size: 14px; }
+  .pending-banner strong { color: var(--accent); }
+  .card.pending .placeholder { height: 140px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); border-radius: 8px; margin: 4px 0 8px; color: var(--muted); font-size: 14px; }
+  .card.pending .viz-2d, .card.pending .viz-3d { display: none; }
+  .flow { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 6px 0 2px; border-top: 1px solid var(--line); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .flow b { color: var(--ink); font-weight: 600; }
 </style>
 </head>
 <body>
 <header>
-  <h1>iGate Telemetry</h1>
+  <h1 id="title">Telemetry</h1>
+  <nav class="sites" id="site-nav"></nav>
   <span class="meta" id="status">กำลังโหลด…</span>
   <span class="spacer"></span>
   <div class="seg" role="group" aria-label="มุมมอง">
@@ -87,21 +98,14 @@
 </header>
 
 <main>
+  <div class="pending-banner" id="pending-banner" hidden></div>
   <div class="grid" id="gates"></div>
   <p class="note">โมเดล 3D เป็นภาพจำลอง (ลากเมาส์เพื่อหมุน, เลื่อนล้อเพื่อซูม): ระดับน้ำและระยะเปิดบานวาดตามมาตราส่วนเมตรของแต่ละประตู ส่วนพื้นธรณีประตูและขนาดช่องน้ำไม่ได้มาจากข้อมูลจริง แถบใต้ภาพแสดงค่าปัจจุบันเทียบกับช่วง min–max ใน Excel</p>
 
-  <h2>ช่วงค่าจาก Excel (ชีต iGateTelemerty)</h2>
+  <h2 id="config-title">ช่วงค่าจาก Excel</h2>
   <div class="table-wrap">
     <table>
-      <thead>
-        <tr>
-          <th>Gate_Name</th><th>Min_US.WL (m)</th><th>Max_US.WL (m)</th>
-          <th>Min_Delta(H)</th><th>Max_Delta(H)</th>
-          <th>Min_DSWL</th><th>Max_DSWL</th>
-          <th>Min_Gate_opening1</th><th>Max_Gate_opening1</th>
-          <th>Min_Gate_opening2</th><th>Max_Gate_opening2</th>
-        </tr>
-      </thead>
+      <thead id="config-head"></thead>
       <tbody id="config"></tbody>
     </table>
   </div>
@@ -112,7 +116,7 @@
   <h2>API แยกตามประตู</h2>
   <div class="table-wrap">
     <table class="api-table">
-      <thead><tr><th>Gate</th><th>ช่วงค่าจาก Excel</th><th>ค่าล่าสุด</th><th>ประวัติ</th></tr></thead>
+      <thead id="api-gates-head"></thead>
       <tbody id="api-gates"></tbody>
     </table>
   </div>
@@ -129,17 +133,42 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v) => (v == null ? '–' : Number(v).toFixed(2));
 
+// Gate groups: one page each, same code. Keep in step with lib/sites.js.
+const SITES = [
+  { id: 'igate', title: 'iGate', page: 'index.html', api: 'api/' },
+  { id: 'mgate', title: 'mGate', page: 'mgate.html', api: 'api/mgate/' },
+];
+const pageName = location.pathname.split('/').pop() || 'index.html';
+const SITE = SITES.find((s) => s.page === pageName) || SITES[0];
+
+document.title = `${SITE.title} Telemetry`;
+$('title').textContent = `${SITE.title} Telemetry`;
+$('site-nav').innerHTML = SITES.map((s) =>
+  `<a href="${s.page === 'index.html' ? './' : s.page}" class="${s === SITE ? 'on' : ''}">${s.title}</a>`).join('');
+
 let gates = [];
+let gatesMeta = {};
 let timer = null;
+
+const isPending = (g) => g.pending === true ||
+  (g.kind !== 'mgate' && (g.min_uswl == null || g.max_uswl == null || g.min_delta_h == null || g.max_delta_h == null));
+const notGenerated = (g) => g.kind === 'mgate' && g.generate === false; // "not generate" in the mGate sheet
+const openingsOf = (t) => [t.gate_opening1, t.gate_opening2, t.gate_opening3].filter((v) => v != null);
+// Drawing levels: the real sill when the data has one (mGate), else a schematic floor.
+function levelsOf(g) {
+  if (g.sill_elev != null) return { base: Math.min(g.sill_elev, g.min_dswl - 0.5), sill: g.sill_elev, realSill: true };
+  const base = g.min_dswl - 1.6;
+  return { base, sill: base, realSill: false };
+}
 
 function pct(v, lo, hi) {
   if (v == null || lo == null || hi == null || hi === lo) return 50;
   return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
 }
 
-function metricRow(label, value, lo, hi) {
+function metricRow(label, value, lo, hi, naText = 'ไม่มีบาน') {
   if (value == null) {
-    return `<div class="metric na"><span class="name">${label}</span><span class="bar"></span><span class="val">ไม่มีบาน</span></div>`;
+    return `<div class="metric na"><span class="name">${label}</span><span class="bar"></span><span class="val">${naText}</span></div>`;
   }
   return `<div class="metric">
     <span class="name">${label}</span>
@@ -156,31 +185,37 @@ function sectionSvg(g, t) {
   // Schematic cross-section. Vertical scale per gate: floor (schematic) to max USWL.
   const W = 300, H = 140, top = 14, bottom = H - 16;
   const hiLevel = g.max_uswl + 0.3;
-  const floor = g.min_dswl - 1.6;
-  const y = (v) => top + ((hiLevel - v) / (hiLevel - floor)) * (bottom - top);
-  const yU = y(t.uswl), yD = y(t.dswl);
-  const gx = 142, gw = 16;
+  const { base: floor, sill, realSill } = levelsOf(g);
+  const y = (v) => Math.min(bottom, top + ((hiLevel - v) / (hiLevel - floor)) * (bottom - top));
+  const yU = y(t.uswl), yD = y(t.dswl), yS = y(sill);
+  const gx = 142, gw = 18;
 
-  const leaves = (t.gate_opening2 == null ? [t.gate_opening1] : [t.gate_opening1, t.gate_opening2]);
-  const lw = leaves.length === 1 ? gw : gw / 2 - 1;
+  const leaves = openingsOf(t);
+  const lw = (gw - 2 * (leaves.length - 1)) / leaves.length;
+  const sillSvg = realSill ? `<rect x="${gx - 4}" y="${yS}" width="${gw + 8}" height="${bottom - yS}" fill="var(--ground)"/>` : '';
+  const sillLabel = realSill
+    ? `<text x="${gx + gw / 2}" y="${H - 4}" font-size="10" fill="var(--ink)" text-anchor="middle">Sill ${fmt(sill)}</text>`
+    : '';
   const leafSvg = leaves.map((open, i) => {
     const x = gx + i * (lw + 2);
-    const yLeafBottom = y(floor + open);
+    const yLeafBottom = y(sill + open);
     return `<rect x="${x}" y="${top - 6}" width="${lw}" height="${yLeafBottom - top + 6}" fill="var(--gate)" rx="1"/>
-            <rect x="${x}" y="${yLeafBottom}" width="${lw}" height="${bottom - yLeafBottom}" fill="var(--water)" opacity=".55"/>`;
+            <rect x="${x}" y="${yLeafBottom}" width="${lw}" height="${Math.max(0, yS - yLeafBottom)}" fill="var(--water)" opacity=".55"/>`;
   }).join('');
 
   const midY = (yU + yD) / 2;
   return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ภาพตัดขวาง ${esc(g.gate_name)}">
     <rect x="0" y="${yU}" width="${gx}" height="${bottom - yU}" fill="var(--water)" opacity=".85"/>
     <rect x="${gx + gw}" y="${yD}" width="${W - gx - gw}" height="${bottom - yD}" fill="var(--water)" opacity=".85"/>
+    ${sillSvg}
     ${leafSvg}
     <rect x="0" y="${bottom}" width="${W}" height="${H - bottom}" fill="var(--ground)"/>
+    ${sillLabel}
     <text x="6" y="${yU - 4}" font-size="11" fill="var(--ink)">USWL ${fmt(t.uswl)}</text>
     <text x="${W - 6}" y="${yD - 4}" font-size="11" fill="var(--ink)" text-anchor="end">DSWL ${fmt(t.dswl)}</text>
     <line x1="${gx + gw + 8}" y1="${yU}" x2="${gx + gw + 8}" y2="${yD}" stroke="var(--ink)" stroke-width="1"/>
     <line x1="${gx + gw + 4}" y1="${yU}" x2="${gx + gw + 12}" y2="${yU}" stroke="var(--ink)" stroke-width="1"/>
-    <text x="${gx + gw + 14}" y="${midY + 4}" font-size="11" fill="var(--ink)">ΔH ${fmt(t.delta_h)}</text>
+    <text x="${gx + gw + 14}" y="${midY + 4}" font-size="11" fill="var(--ink)">ΔH ${t.delta_h == null ? 'N/A' : fmt(t.delta_h)}</text>
   </svg>`;
 }
 
@@ -207,8 +242,10 @@ class Gate3D {
   constructor(container, g) {
     this.container = container;
     this.g = g;
-    this.floor = g.min_dswl - 1.6;                 // schematic sill level
-    this.wallH = g.max_uswl + 0.4 - this.floor;    // wall top above sill
+    const lv = levelsOf(g);
+    this.floor = lv.base;                          // bottom of the drawing
+    this.sillRel = lv.sill - lv.base;              // sill height above it (0 without a real sill)
+    this.wallH = g.max_uswl + 0.4 - this.floor;    // wall top above the bottom
     this.visible = true;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -270,24 +307,28 @@ class Gate3D {
     box(L, H, 0.5, concrete, 0, H / 2, -(W / 2 + 0.25));
     box(L, H, 0.5, concreteGlass, 0, H / 2, W / 2 + 0.25);
 
-    // gate piers, centre pier for twin-leaf gates, and the hoist deck on top
+    // gate piers (outer, and one between each pair of leaves) and the hoist deck on top
     const pierH = H + 1.4;
     box(1.0, pierH, 0.7, concrete, 0, pierH / 2, -(W / 2 + 0.35));
     box(1.0, pierH, 0.7, concrete, 0, pierH / 2, W / 2 + 0.35);
-    const twin = g.gate_count >= 2;
-    if (twin) box(1.0, pierH, 0.4, concrete, 0, pierH / 2, 0);
+    const n = Math.min(3, Math.max(1, g.gate_count || 1));
+    const PIER = 0.4;
+    const leafW = (W - PIER * (n - 1)) / n;
+    const leafZ = Array.from({ length: n }, (_, i) => -W / 2 + leafW / 2 + i * (leafW + PIER));
+    for (let i = 1; i < n; i++) box(1.0, pierH, PIER, concrete, 0, pierH / 2, -W / 2 + i * (leafW + PIER) - PIER / 2);
     box(1.2, 0.3, W + 1.6, concrete, 0, pierH + 0.15, 0);
 
+    // sill (crest) under the gate when the data gives its elevation
+    if (this.sillRel > 0.01) box(1.0, this.sillRel, W, concrete, 0, this.sillRel / 2, 0);
+
     // gate leaves (one per opening) with a jet of water underneath each
-    const leafW = twin ? (W - 0.4) / 2 : W;
-    const leafZ = twin ? [-(W / 4 + 0.1), W / 4 + 0.1] : [0];
-    this.leafH = H - 0.2;
+    this.leafH = H - this.sillRel - 0.2;
     this.leaves = leafZ.map((z) => box(LEAF_T, this.leafH, leafW - 0.05, steel, 0.25, 0, z));
     const jetGeo = new THREE.BoxGeometry(1.0, 1, leafW - 0.05);
     jetGeo.translate(0, 0.5, 0);
     this.jets = leafZ.map((z) => {
       const m = new THREE.Mesh(jetGeo, water);
-      m.position.set(0, 0, z);
+      m.position.set(0, this.sillRel, z);
       s.add(m);
       return m;
     });
@@ -308,8 +349,8 @@ class Gate3D {
 
   setTelemetry(t) {
     const rel = (v) => Math.max(0.05, v - this.floor);
-    const opens = [t.gate_opening1, t.gate_opening2 ?? t.gate_opening1];
-    this.target = { up: rel(t.uswl), dn: rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? 0) };
+    const opens = openingsOf(t);
+    this.target = { up: rel(t.uswl), dn: rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? opens[0] ?? 0) };
     if (!this.state) this.state = structuredClone(this.target);
   }
 
@@ -332,8 +373,8 @@ class Gate3D {
     this.waterUp.scale.y = st.up + wave;
     this.waterDn.scale.y = st.dn - wave;
     this.arrow.position.y = st.up + 0.05;
-    this.leaves.forEach((leaf, i) => { leaf.position.y = st.open[i] + this.leafH / 2; });
-    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up)); });
+    this.leaves.forEach((leaf, i) => { leaf.position.y = this.sillRel + st.open[i] + this.leafH / 2; });
+    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up - this.sillRel)); });
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -366,6 +407,19 @@ function ensureCard(g) {
     c = null;
   }
   if (c) return c;
+
+  if (isPending(g) || notGenerated(g)) { // placeholder card, no model
+    const [badge, msg] = isPending(g) ? ['รอข้อมูล', 'รอข้อมูลจริง'] : ['not generate', 'ไม่สร้างข้อมูล (not generate)'];
+    const el = document.createElement('article');
+    el.className = 'card pending';
+    el.innerHTML = `<div class="card-head"><h3></h3><span class="badge">${badge}</span></div>
+      <div class="placeholder">${msg}</div><div class="metrics"></div>`;
+    el.querySelector('h3').textContent = g.gate_name;
+    $('gates').appendChild(el);
+    c = { el, pending: true, metrics: el.querySelector('.metrics'), badge: el.querySelector('.badge'), model: null, configKey: rangeKey(g) };
+    cards.set(g.gate_name, c);
+    return c;
+  }
 
   const el = document.createElement('article');
   el.className = 'card';
@@ -400,20 +454,27 @@ function renderCards(telemetry) {
     if (!g) continue;
     seen.add(t.gate_name);
     const c = ensureCard(g);
+    if (c.pending) {
+      c.metrics.innerHTML = ['USWL', 'ΔH', 'DSWL', 'เปิดบาน 1', 'เปิดบาน 2']
+        .map((n) => `<div class="metric na"><span class="name">${n}</span><span class="bar"></span><span class="val">–</span></div>`).join('');
+      continue;
+    }
     c.badge.textContent = `${t.gate_count} บาน`;
     if (c.model) {
       c.model.setTelemetry(t);
       c.viz3d.querySelector('.tag.up').textContent = `เหนือน้ำ USWL ${fmt(t.uswl)}`;
       c.viz3d.querySelector('.tag.dn').textContent = `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
-      c.viz3d.querySelector('.tag.mid').textContent = `ΔH ${fmt(t.delta_h)} m`;
+      c.viz3d.querySelector('.tag.mid').textContent = t.delta_h == null ? 'ΔH N/A' : `ΔH ${fmt(t.delta_h)} m`;
     }
     c.viz2d.innerHTML = sectionSvg(g, t);
     c.metrics.innerHTML = `
       ${metricRow('USWL', t.uswl, g.min_uswl, g.max_uswl)}
-      ${metricRow('ΔH', t.delta_h, g.min_delta_h, g.max_delta_h)}
+      ${metricRow('ΔH', t.delta_h, g.min_delta_h, g.max_delta_h, g.kind === 'mgate' ? 'N/A' : 'ไม่มีบาน')}
       ${metricRow('DSWL', t.dswl, g.min_dswl, g.max_dswl)}
       ${metricRow('เปิดบาน 1', t.gate_opening1, g.min_gate_opening1, g.max_gate_opening1)}
-      ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1)}`;
+      ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1)}
+      ${'gate_opening3' in t ? metricRow('เปิดบาน 3', t.gate_opening3, g.min_gate_opening3 ?? g.min_gate_opening1, g.max_gate_opening3 ?? g.max_gate_opening1) : ''}
+      ${g.kind === 'mgate' ? `<div class="flow"><span>Sill_Elev ${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev) + ' m'}</span><span>Flow: <b>${esc(t.flow_regime || '–')}</b></span></div>` : ''}`;
   }
   for (const [name, c] of cards) { // gates removed from Excel
     if (!seen.has(name)) { if (c.model) c.model.dispose(); c.el.remove(); cards.delete(name); }
@@ -453,17 +514,58 @@ document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('clic
 setViewMode(viewMode);
 
 function renderConfig() {
+  if (SITE.id === 'mgate') return renderMGateConfig();
+  $('config-head').innerHTML = `<tr>
+    <th>Gate_Name</th><th>Min_US.WL (m)</th><th>Max_US.WL (m)</th>
+    <th>Min_Delta(H)</th><th>Max_Delta(H)</th><th>Min_DSWL</th><th>Max_DSWL</th>
+    <th>Min_Gate_opening1</th><th>Max_Gate_opening1</th><th>Min_Gate_opening2</th><th>Max_Gate_opening2</th></tr>`;
   $('config').innerHTML = gates.map((g) => `<tr>
     <td>${esc(g.gate_name)}</td><td>${fmt(g.min_uswl)}</td><td>${fmt(g.max_uswl)}</td>
     <td>${fmt(g.min_delta_h)}</td><td>${fmt(g.max_delta_h)}</td>
     <td>${fmt(g.min_dswl)}</td><td>${fmt(g.max_dswl)}</td>
     <td>${fmt(g.min_gate_opening1)}</td><td>${fmt(g.max_gate_opening1)}</td>
-    <td>${g.min_gate_opening2 == null ? 'no second gate' : fmt(g.min_gate_opening2)}</td>
-    <td>${g.max_gate_opening2 == null ? 'no second gate' : fmt(g.max_gate_opening2)}</td>
+    <td>${isPending(g) ? '–' : g.min_gate_opening2 == null ? 'no second gate' : fmt(g.min_gate_opening2)}</td>
+    <td>${isPending(g) ? '–' : g.max_gate_opening2 == null ? 'no second gate' : fmt(g.max_gate_opening2)}</td>
   </tr>`).join('');
+
+  renderBanner();
+}
+
+// mGate: show the sheet's own rules (text such as "same as Go1" kept as written)
+function renderMGateConfig() {
+  const rule = (v) => (v == null || v === '' ? '–' : typeof v === 'number' ? fmt(v) : esc(v));
+  $('config-head').innerHTML = `<tr>
+    <th>Gate</th><th>Min_USWL</th><th>Max_USWL</th><th>Min_Delta_H</th><th>Max_Delta_H</th>
+    <th>Min_Go1</th><th>Max_Go1</th><th>Go2</th><th>Go3</th><th>Sill_Elev</th><th>Dataset rows</th></tr>`;
+  $('config').innerHTML = gates.map((g) => {
+    const r = g.rules || {};
+    if (isPending(g)) return `<tr><td>${esc(g.gate_name)}</td>${'<td>–</td>'.repeat(10)}</tr>`;
+    if (notGenerated(g)) return `<tr><td>${esc(g.gate_name)}</td><td colspan="9" style="text-align:left">not generate</td><td>0</td></tr>`;
+    return `<tr><td>${esc(g.gate_name)}</td><td>${fmt(g.min_uswl)}</td><td>${fmt(g.max_uswl)}</td>
+      <td>${rule(r.min_delta_h)}</td><td>${rule(r.max_delta_h)}</td>
+      <td>${fmt(g.min_gate_opening1)}</td><td>${fmt(g.max_gate_opening1)}</td>
+      <td>${rule(r.gate_opening2)}</td><td>${rule(r.gate_opening3)}</td>
+      <td>${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev)}</td><td>${g.dataset_rows ?? 0}</td></tr>`;
+  }).join('');
+  renderBanner();
+}
+
+function renderBanner() {
+  $('config-title').textContent = gatesMeta.sheet ? `ช่วงค่าจาก Excel (ชีต ${gatesMeta.sheet})` : 'ช่วงค่าจาก Excel';
+  const banner = $('pending-banner');
+  banner.hidden = !gatesMeta.pending;
+  if (gatesMeta.pending) {
+    banner.innerHTML = `<strong>รอข้อมูลจริงจากอาจารย์</strong> ตอนนี้ ${SITE.title} มี ${gates.length} ประตู แต่ยังไม่มีช่วงค่าระดับน้ำและระยะเปิดบาน
+      จึงยังไม่มีการสุ่มค่า เมื่อได้ข้อมูลแล้วหน้านี้และ API จะแสดงค่าโดยอัตโนมัติ`;
+  }
 }
 
 function setStatus(telemetry) {
+  if (gatesMeta.pending) {
+    $('status').textContent = 'รอข้อมูลจริง';
+    $('status').classList.remove('error');
+    return;
+  }
   const ts = telemetry[0] && telemetry[0].timestamp;
   $('status').textContent = ts ? 'อัปเดตล่าสุด ' + new Date(ts).toLocaleString('th-TH') : 'ยังไม่มีข้อมูล';
   $('status').classList.remove('error');
@@ -482,7 +584,9 @@ async function getJson(url, opts) {
 }
 
 async function loadGates() {
-  gates = (await getJson('api/gates.json')).gates;
+  const data = await getJson(SITE.api + 'gates.json');
+  gates = data.gates;
+  gatesMeta = data;
   renderConfig();
   renderApiList();
 }
@@ -490,7 +594,7 @@ async function loadGates() {
 async function loadTelemetry() {
   try {
     await loadGates(); // picks up edits to the Excel file
-    const data = await getJson('api/telemetry.json');
+    const data = await getJson(SITE.api + 'telemetry.json');
     renderCards(data.telemetry);
     setStatus(data.telemetry);
   } catch (err) { showError(err); }
@@ -501,23 +605,32 @@ async function loadTelemetry() {
 const apiUrl = (rel) => new URL(rel, location.href).href;
 
 function renderApiList() {
-  const example = gates[0] ? gates[0].gate_name : 'iGate1';
+  const example = gates[0] ? gates[0].gate_name : `${SITE.title}1`;
+  const A = SITE.api;
   const rows = [
-    ['api/gates.json', 'ช่วงค่าของทุกประตูจาก Excel'],
-    [`api/gates/${example}.json`, `ช่วงค่าของประตูเดียว (เปลี่ยน ${example} เป็นชื่อประตูอื่นได้)`],
-    ['api/telemetry.json', 'ค่าที่สุ่มล่าสุดของทุกประตู'],
-    [`api/telemetry/${example}.json`, 'ค่าที่สุ่มล่าสุดของประตูเดียว'],
-    [`api/telemetry/${example}/history.json`, 'ประวัติค่าที่สุ่ม 100 ครั้งล่าสุด'],
+    [`${A}gates.json`, 'ช่วงค่าของทุกประตูจาก Excel'],
+    [`${A}gates/${example}.json`, `ช่วงค่าของประตูเดียว (เปลี่ยน ${example} เป็นชื่อประตูอื่นได้)`],
+    [`${A}telemetry.json`, 'ค่าที่สุ่มล่าสุดของทุกประตู'],
+    [`${A}telemetry/${example}.json`, 'ค่าที่สุ่มล่าสุดของประตูเดียว'],
+    [`${A}telemetry/${example}/history.json`, 'ประวัติค่าที่สุ่ม 100 ครั้งล่าสุด'],
   ];
+  const mg = SITE.id === 'mgate';
+  if (mg) {
+    rows.push(
+      [`${A}dataset.json`, 'ชุดข้อมูลทุกแถวตาม app script (เหมือนชีต Generated_Data)'],
+      [`${A}dataset/${example}.json`, 'ชุดข้อมูลของประตูเดียว'],
+    );
+  }
   $('api-list').innerHTML = rows.map(([rel, desc]) => {
     const url = apiUrl(rel);
     return `<div><a href="${esc(url)}" target="_blank" rel="noopener"><code>${esc(url)}</code></a><span>${desc}</span></div>`;
   }).join('');
 
   const link = (rel) => { const u = apiUrl(rel); return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`; };
+  $('api-gates-head').innerHTML = `<tr><th>Gate</th><th>ช่วงค่าจาก Excel</th><th>ค่าล่าสุด</th><th>ประวัติ</th>${mg ? '<th>Dataset</th>' : ''}</tr>`;
   $('api-gates').innerHTML = gates.map((g) => {
     const n = encodeURIComponent(g.gate_name);
-    return `<tr><td>${esc(g.gate_name)}</td><td>${link(`api/gates/${n}.json`)}</td><td>${link(`api/telemetry/${n}.json`)}</td><td>${link(`api/telemetry/${n}/history.json`)}</td></tr>`;
+    return `<tr><td>${esc(g.gate_name)}</td><td>${link(`${A}gates/${n}.json`)}</td><td>${link(`${A}telemetry/${n}.json`)}</td><td>${link(`${A}telemetry/${n}/history.json`)}</td>${mg ? `<td>${link(`${A}dataset/${n}.json`)}</td>` : ''}</tr>`;
   }).join('');
 }
 

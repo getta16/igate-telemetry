@@ -1,0 +1,111 @@
+{
+  "source": "pending",
+  "sheet": null,
+  "unit": "m",
+  "pending": true,
+  "note": "รอข้อมูลจริงจากอาจารย์ ใส่ไฟล์ mGateTelemetry.xlsx (รูปแบบ Sheet1 ของ app script mGate) แล้วรัน npm run build",
+  "steps": {
+    "uswl": 0.5,
+    "delta_h": 0.25,
+    "dswl": 0.5,
+    "go1": 0.5
+  },
+  "gates": [
+    {
+      "gate_name": "mGate1",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    },
+    {
+      "gate_name": "mGate2",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    },
+    {
+      "gate_name": "mGate3",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    },
+    {
+      "gate_name": "mGate4",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    },
+    {
+      "gate_name": "mGate5",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    },
+    {
+      "gate_name": "mGate6",
+      "pending": true,
+      "generate": null,
+      "min_uswl": null,
+      "max_uswl": null,
+      "min_gate_opening1": null,
+      "max_gate_opening1": null,
+      "sill_elev": null,
+      "rules": {
+        "min_delta_h": null,
+        "max_delta_h": null,
+        "gate_opening2": null,
+        "gate_opening3": null
+      }
+    }
+  ]
+}
