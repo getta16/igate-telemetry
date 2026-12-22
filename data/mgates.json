@@ -1,9 +1,9 @@
 {
-  "source": "pending",
-  "sheet": null,
+  "site": "mgate",
+  "source": "iGateTelemetry.xlsx",
+  "sheet": "mGate",
   "unit": "m",
-  "pending": true,
-  "note": "รอข้อมูลจริงจากอาจารย์ ใส่ไฟล์ mGateTelemetry.xlsx (รูปแบบ Sheet1 ของ app script mGate) แล้วรัน npm run build",
+  "pending": false,
   "steps": {
     "uswl": 0.5,
     "delta_h": 0.25,
@@ -13,98 +13,105 @@
   "gates": [
     {
       "gate_name": "mGate1",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
-      "min_gate_opening1": null,
-      "max_gate_opening1": null,
+      "generate": true,
+      "min_uswl": 78,
+      "max_uswl": 92,
+      "min_gate_opening1": 0,
+      "max_gate_opening1": 1.5,
       "sill_elev": null,
+      "remark": null,
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
+        "min_delta_h": "not generate",
+        "max_delta_h": "not generate",
+        "dswl": "not generate",
+        "gate_opening2": "not generate",
+        "gate_opening3": "not generate"
       }
     },
     {
       "gate_name": "mGate2",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
+      "generate": true,
+      "min_uswl": 78,
+      "max_uswl": 92,
       "min_gate_opening1": null,
       "max_gate_opening1": null,
       "sill_elev": null,
+      "remark": null,
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
-      }
+        "min_delta_h": "not generate",
+        "max_delta_h": "not generate",
+        "dswl": "not generate",
+        "gate_opening2": "not generate",
+        "gate_opening3": "not generate"
+      },
+      "same_uswl_as": "mGate1"
     },
     {
       "gate_name": "mGate3",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
-      "min_gate_opening1": null,
-      "max_gate_opening1": null,
-      "sill_elev": null,
+      "generate": true,
+      "min_uswl": 31.5,
+      "max_uswl": 35.5,
+      "min_gate_opening1": 0,
+      "max_gate_opening1": 6,
+      "sill_elev": 30.5,
+      "remark": null,
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
+        "min_delta_h": 0.1,
+        "max_delta_h": "USWL-Sill_Elev-0.5",
+        "dswl": "DSWL=USWL-Delta(H)",
+        "gate_opening2": "Same as Go1",
+        "gate_opening3": "Same as Go2"
       }
     },
     {
       "gate_name": "mGate4",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
-      "min_gate_opening1": null,
-      "max_gate_opening1": null,
-      "sill_elev": null,
+      "generate": true,
+      "min_uswl": 31.25,
+      "max_uswl": 33.75,
+      "min_gate_opening1": 0,
+      "max_gate_opening1": 1,
+      "sill_elev": 28.11,
+      "remark": null,
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
+        "min_delta_h": 0.1,
+        "max_delta_h": "USWL-Sill_Elev-0.5",
+        "dswl": "DSWL=USWL-Delta(H)",
+        "gate_opening2": "no second gate",
+        "gate_opening3": "no third gate"
       }
     },
     {
       "gate_name": "mGate5",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
-      "min_gate_opening1": null,
-      "max_gate_opening1": null,
-      "sill_elev": null,
+      "generate": true,
+      "min_uswl": 31,
+      "max_uswl": 33,
+      "min_gate_opening1": 0,
+      "max_gate_opening1": 1,
+      "sill_elev": 27.85,
+      "remark": null,
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
+        "min_delta_h": 0.1,
+        "max_delta_h": "USWL-Sill_Elev-0.5",
+        "dswl": "DSWL=USWL-Delta(H)",
+        "gate_opening2": "no second gate",
+        "gate_opening3": "no third gate"
       }
     },
     {
       "gate_name": "mGate6",
-      "pending": true,
-      "generate": null,
-      "min_uswl": null,
-      "max_uswl": null,
-      "min_gate_opening1": null,
-      "max_gate_opening1": null,
-      "sill_elev": null,
+      "generate": true,
+      "min_uswl": 31,
+      "max_uswl": 33,
+      "min_gate_opening1": 0,
+      "max_gate_opening1": 1,
+      "sill_elev": 27.5,
+      "remark": "Assumed",
       "rules": {
-        "min_delta_h": null,
-        "max_delta_h": null,
-        "gate_opening2": null,
-        "gate_opening3": null
+        "min_delta_h": 0.1,
+        "max_delta_h": "USWL-Sill_Elev-0.5",
+        "dswl": "DSWL=USWL-Delta(H)",
+        "gate_opening2": "no second gate",
+        "gate_opening3": "no third gate"
       }
     }
   ]

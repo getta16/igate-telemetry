@@ -156,8 +156,9 @@ const notGenerated = (g) => g.kind === 'mgate' && g.generate === false; // "not 
 const openingsOf = (t) => [t.gate_opening1, t.gate_opening2, t.gate_opening3].filter((v) => v != null);
 // Drawing levels: the real sill when the data has one (mGate), else a schematic floor.
 function levelsOf(g) {
-  if (g.sill_elev != null) return { base: Math.min(g.sill_elev, g.min_dswl - 0.5), sill: g.sill_elev, realSill: true };
-  const base = g.min_dswl - 1.6;
+  const low = g.min_dswl ?? g.min_uswl; // gates without DSWL (mGate1/2): measure from the lowest USWL
+  if (g.sill_elev != null) return { base: Math.min(g.sill_elev, low - 0.5), sill: g.sill_elev, realSill: true };
+  const base = low - 1.6;
   return { base, sill: base, realSill: false };
 }
 
@@ -187,11 +188,12 @@ function sectionSvg(g, t) {
   const hiLevel = g.max_uswl + 0.3;
   const { base: floor, sill, realSill } = levelsOf(g);
   const y = (v) => Math.min(bottom, top + ((hiLevel - v) / (hiLevel - floor)) * (bottom - top));
-  const yU = y(t.uswl), yD = y(t.dswl), yS = y(sill);
+  const hasDn = t.dswl != null;
+  const yU = y(t.uswl), yD = hasDn ? y(t.dswl) : bottom, yS = y(sill);
   const gx = 142, gw = 18;
 
   const leaves = openingsOf(t);
-  const lw = (gw - 2 * (leaves.length - 1)) / leaves.length;
+  const lw = leaves.length ? (gw - 2 * (leaves.length - 1)) / leaves.length : 0;
   const sillSvg = realSill ? `<rect x="${gx - 4}" y="${yS}" width="${gw + 8}" height="${bottom - yS}" fill="var(--ground)"/>` : '';
   const sillLabel = realSill
     ? `<text x="${gx + gw / 2}" y="${H - 4}" font-size="10" fill="var(--ink)" text-anchor="middle">Sill ${fmt(sill)}</text>`
@@ -204,18 +206,23 @@ function sectionSvg(g, t) {
   }).join('');
 
   const midY = (yU + yD) / 2;
+  const noLeaf = leaves.length ? '' : `<rect x="${gx}" y="${top - 6}" width="${gw}" height="${bottom - top + 6}" fill="none" stroke="var(--muted)" stroke-dasharray="3 3"/>
+    <text x="${gx + gw / 2}" y="${top - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">ไม่มีข้อมูลบาน</text>`;
+  const dnSvg = hasDn
+    ? `<text x="${W - 6}" y="${yD - 4}" font-size="11" fill="var(--ink)" text-anchor="end">DSWL ${fmt(t.dswl)}</text>
+    <line x1="${gx + gw + 8}" y1="${yU}" x2="${gx + gw + 8}" y2="${yD}" stroke="var(--ink)" stroke-width="1"/>
+    <line x1="${gx + gw + 4}" y1="${yU}" x2="${gx + gw + 12}" y2="${yU}" stroke="var(--ink)" stroke-width="1"/>
+    <text x="${gx + gw + 14}" y="${midY + 4}" font-size="11" fill="var(--ink)">ΔH ${t.delta_h == null ? 'N/A' : fmt(t.delta_h)}</text>`
+    : `<text x="${W - 6}" y="${bottom - 6}" font-size="11" fill="var(--muted)" text-anchor="end">DSWL N/A</text>`;
   return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ภาพตัดขวาง ${esc(g.gate_name)}">
     <rect x="0" y="${yU}" width="${gx}" height="${bottom - yU}" fill="var(--water)" opacity=".85"/>
-    <rect x="${gx + gw}" y="${yD}" width="${W - gx - gw}" height="${bottom - yD}" fill="var(--water)" opacity=".85"/>
+    ${hasDn ? `<rect x="${gx + gw}" y="${yD}" width="${W - gx - gw}" height="${bottom - yD}" fill="var(--water)" opacity=".85"/>` : ''}
     ${sillSvg}
-    ${leafSvg}
+    ${leafSvg}${noLeaf}
     <rect x="0" y="${bottom}" width="${W}" height="${H - bottom}" fill="var(--ground)"/>
     ${sillLabel}
     <text x="6" y="${yU - 4}" font-size="11" fill="var(--ink)">USWL ${fmt(t.uswl)}</text>
-    <text x="${W - 6}" y="${yD - 4}" font-size="11" fill="var(--ink)" text-anchor="end">DSWL ${fmt(t.dswl)}</text>
-    <line x1="${gx + gw + 8}" y1="${yU}" x2="${gx + gw + 8}" y2="${yD}" stroke="var(--ink)" stroke-width="1"/>
-    <line x1="${gx + gw + 4}" y1="${yU}" x2="${gx + gw + 12}" y2="${yU}" stroke="var(--ink)" stroke-width="1"/>
-    <text x="${gx + gw + 14}" y="${midY + 4}" font-size="11" fill="var(--ink)">ΔH ${t.delta_h == null ? 'N/A' : fmt(t.delta_h)}</text>
+    ${dnSvg}
   </svg>`;
 }
 
@@ -311,7 +318,7 @@ class Gate3D {
     const pierH = H + 1.4;
     box(1.0, pierH, 0.7, concrete, 0, pierH / 2, -(W / 2 + 0.35));
     box(1.0, pierH, 0.7, concrete, 0, pierH / 2, W / 2 + 0.35);
-    const n = Math.min(3, Math.max(1, g.gate_count || 1));
+    const n = g.gate_count === 0 ? 0 : Math.min(3, Math.max(1, g.gate_count || 1)); // 0: openings not generated (mGate2)
     const PIER = 0.4;
     const leafW = (W - PIER * (n - 1)) / n;
     const leafZ = Array.from({ length: n }, (_, i) => -W / 2 + leafW / 2 + i * (leafW + PIER));
@@ -350,7 +357,7 @@ class Gate3D {
   setTelemetry(t) {
     const rel = (v) => Math.max(0.05, v - this.floor);
     const opens = openingsOf(t);
-    this.target = { up: rel(t.uswl), dn: rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? opens[0] ?? 0) };
+    this.target = { up: rel(t.uswl), dn: t.dswl == null ? 0.01 : rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? opens[0] ?? 0) };
     if (!this.state) this.state = structuredClone(this.target);
   }
 
@@ -459,22 +466,25 @@ function renderCards(telemetry) {
         .map((n) => `<div class="metric na"><span class="name">${n}</span><span class="bar"></span><span class="val">–</span></div>`).join('');
       continue;
     }
-    c.badge.textContent = `${t.gate_count} บาน`;
+    c.badge.textContent = t.gate_count ? `${t.gate_count} บาน` : 'USWL เท่านั้น';
     if (c.model) {
       c.model.setTelemetry(t);
       c.viz3d.querySelector('.tag.up').textContent = `เหนือน้ำ USWL ${fmt(t.uswl)}`;
-      c.viz3d.querySelector('.tag.dn').textContent = `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
+      c.viz3d.querySelector('.tag.dn').textContent = t.dswl == null ? 'ท้ายน้ำ DSWL N/A' : `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
       c.viz3d.querySelector('.tag.mid').textContent = t.delta_h == null ? 'ΔH N/A' : `ΔH ${fmt(t.delta_h)} m`;
     }
     c.viz2d.innerHTML = sectionSvg(g, t);
+    const mg = g.kind === 'mgate';
+    const goNa = mg && t.gate_count === 0 ? 'not generate' : 'ไม่มีบาน';
     c.metrics.innerHTML = `
       ${metricRow('USWL', t.uswl, g.min_uswl, g.max_uswl)}
       ${metricRow('ΔH', t.delta_h, g.min_delta_h, g.max_delta_h, g.kind === 'mgate' ? 'N/A' : 'ไม่มีบาน')}
-      ${metricRow('DSWL', t.dswl, g.min_dswl, g.max_dswl)}
-      ${metricRow('เปิดบาน 1', t.gate_opening1, g.min_gate_opening1, g.max_gate_opening1)}
-      ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1)}
-      ${'gate_opening3' in t ? metricRow('เปิดบาน 3', t.gate_opening3, g.min_gate_opening3 ?? g.min_gate_opening1, g.max_gate_opening3 ?? g.max_gate_opening1) : ''}
-      ${g.kind === 'mgate' ? `<div class="flow"><span>Sill_Elev ${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev) + ' m'}</span><span>Flow: <b>${esc(t.flow_regime || '–')}</b></span></div>` : ''}`;
+      ${metricRow('DSWL', t.dswl, g.min_dswl, g.max_dswl, mg ? 'N/A' : 'ไม่มีบาน')}
+      ${metricRow('เปิดบาน 1', t.gate_opening1, g.min_gate_opening1, g.max_gate_opening1, goNa)}
+      ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1, goNa)}
+      ${'gate_opening3' in t ? metricRow('เปิดบาน 3', t.gate_opening3, g.min_gate_opening3 ?? g.min_gate_opening1, g.max_gate_opening3 ?? g.max_gate_opening1, goNa) : ''}
+      ${mg ? `<div class="flow"><span>Sill_Elev ${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev) + ' m'}</span><span>Flow: <b>${esc(t.flow_regime || '–')}</b></span></div>` : ''}
+      ${mg && g.same_uswl_as ? `<div class="flow"><span>USWL เดียวกับ ${esc(g.same_uswl_as)}</span></div>` : ''}`;
   }
   for (const [name, c] of cards) { // gates removed from Excel
     if (!seen.has(name)) { if (c.model) c.model.dispose(); c.el.remove(); cards.delete(name); }
@@ -535,17 +545,19 @@ function renderConfig() {
 function renderMGateConfig() {
   const rule = (v) => (v == null || v === '' ? '–' : typeof v === 'number' ? fmt(v) : esc(v));
   $('config-head').innerHTML = `<tr>
-    <th>Gate</th><th>Min_USWL</th><th>Max_USWL</th><th>Min_Delta_H</th><th>Max_Delta_H</th>
-    <th>Min_Go1</th><th>Max_Go1</th><th>Go2</th><th>Go3</th><th>Sill_Elev</th><th>Dataset rows</th></tr>`;
+    <th>Gate</th><th>Min_USWL</th><th>Max_USWL</th><th>Min_Delta_H</th><th>Max_Delta_H</th><th>DSWL</th>
+    <th>Min_Go1</th><th>Max_Go1</th><th>Go2</th><th>Go3</th><th>Sill_Elev</th><th>Dataset rows</th><th>หมายเหตุ</th></tr>`;
   $('config').innerHTML = gates.map((g) => {
     const r = g.rules || {};
-    if (isPending(g)) return `<tr><td>${esc(g.gate_name)}</td>${'<td>–</td>'.repeat(10)}</tr>`;
-    if (notGenerated(g)) return `<tr><td>${esc(g.gate_name)}</td><td colspan="9" style="text-align:left">not generate</td><td>0</td></tr>`;
+    if (isPending(g)) return `<tr><td>${esc(g.gate_name)}</td>${'<td>–</td>'.repeat(12)}</tr>`;
+    if (notGenerated(g)) return `<tr><td>${esc(g.gate_name)}</td><td colspan="10" style="text-align:left">not generate</td><td>0</td><td></td></tr>`;
+    const notes = [g.same_uswl_as ? `USWL เดียวกับ ${esc(g.same_uswl_as)}` : '', g.remark ? esc(g.remark) : ''].filter(Boolean).join(', ');
+    const go = (v) => (g.min_gate_opening1 == null ? 'not generate' : fmt(v));
     return `<tr><td>${esc(g.gate_name)}</td><td>${fmt(g.min_uswl)}</td><td>${fmt(g.max_uswl)}</td>
-      <td>${rule(r.min_delta_h)}</td><td>${rule(r.max_delta_h)}</td>
-      <td>${fmt(g.min_gate_opening1)}</td><td>${fmt(g.max_gate_opening1)}</td>
+      <td>${rule(r.min_delta_h)}</td><td>${rule(r.max_delta_h)}</td><td>${rule(r.dswl)}</td>
+      <td>${go(g.min_gate_opening1)}</td><td>${go(g.max_gate_opening1)}</td>
       <td>${rule(r.gate_opening2)}</td><td>${rule(r.gate_opening3)}</td>
-      <td>${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev)}</td><td>${g.dataset_rows ?? 0}</td></tr>`;
+      <td>${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev)}</td><td>${g.dataset_rows ?? 0}</td><td>${notes}</td></tr>`;
   }).join('');
   renderBanner();
 }
@@ -567,7 +579,7 @@ function setStatus(telemetry) {
     return;
   }
   const ts = telemetry[0] && telemetry[0].timestamp;
-  $('status').textContent = ts ? 'อัปเดตล่าสุด ' + new Date(ts).toLocaleString('th-TH') : 'ยังไม่มีข้อมูล';
+  $('status').textContent = ts ? 'อัปเดตล่าสุด ' + new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }) : 'ยังไม่มีข้อมูล';
   $('status').classList.remove('error');
 }
 

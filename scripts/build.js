@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { loadSiteGates, generateReadings, isPending, mgateDataset } = require('../lib/igate');
+const { thaiTimestamp, loadSiteGates, generateReadings, isPending, mgateDataset } = require('../lib/igate');
 const { SITES, ROOT } = require('../lib/sites');
 
 const OUT = path.join(ROOT, 'site');
@@ -77,7 +77,7 @@ async function buildSite(site, generatedAt) {
 }
 
 async function main() {
-  const generatedAt = new Date().toISOString();
+  const generatedAt = thaiTimestamp();
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, '.nojekyll'), '');

@@ -6,7 +6,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { loadSiteGates, generateReadings, isPending, mgateDataset } = require('./lib/igate');
+const { thaiTimestamp, loadSiteGates, generateReadings, isPending, mgateDataset } = require('./lib/igate');
 const { SITES } = require('./lib/sites');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -46,7 +46,7 @@ function refreshSite(site) {
 }
 
 function generateAll() {
-  const timestamp = new Date().toISOString();
+  const timestamp = thaiTimestamp();
   for (const site of SITES) {
     const st = refreshSite(site);
     st.latest = generateReadings(st.gates, timestamp, st.steps || undefined);
