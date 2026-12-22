@@ -13,7 +13,7 @@ const { thaiTimestamp, loadSiteGates, generateReadings, isPending, mgateDataset 
 const { SITES, ROOT } = require('../lib/sites');
 
 const OUT = path.join(ROOT, 'site');
-const INTERVAL_SEC = 15 * 60;
+const INTERVAL_SEC = 5 * 60;
 const HISTORY_LIMIT = 100;
 
 function writeJson(rel, body) {

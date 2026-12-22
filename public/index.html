@@ -111,7 +111,7 @@
   </div>
 
   <h2>API</h2>
-  <p class="note" style="margin-top:0">ค่าถูกสุ่มใหม่ทุก 15 นาที ทุก URL ใช้ GET และตอบเป็น JSON</p>
+  <p class="note" style="margin-top:0">ค่าถูกสุ่มใหม่ทุก 5 นาที ทุก URL ใช้ GET และตอบเป็น JSON</p>
   <div class="api" id="api-list"></div>
   <h2>API แยกตามประตู</h2>
   <div class="table-wrap">
@@ -183,6 +183,7 @@ function metricRow(label, value, lo, hi, naText = 'ไม่มีบาน') {
 }
 
 function sectionSvg(g, t) {
+  if (isDamStructure(g)) return damSvg(g, t);
   // Schematic cross-section. Vertical scale per gate: floor (schematic) to max USWL.
   const W = 300, H = 140, top = 14, bottom = H - 16;
   const hiLevel = g.max_uswl + 0.3;
@@ -226,6 +227,70 @@ function sectionSvg(g, t) {
   </svg>`;
 }
 
+// ---------- dam structures (mGate1 / mGate2, from the sketch: same dam / reservoir) ----------
+// Elevations of the dam, the pipe and the rubber tube are not in the data, so these drawings are
+// schematic: only USWL (and the valve opening) move with the data.
+const RUBBER_TUBE_H = 2;      // assumed rubber tube height (m)
+const RUBBER_TOP_FRAC = 0.5;  // assumed tube top: halfway up the USWL range
+function damLevels(g) {
+  const range = g.max_uswl - g.min_uswl;
+  const base = g.min_uswl - Math.max(3, range * 0.25);
+  if (g.structure === 'rubber_weir') {
+    const tubeTop = g.min_uswl + range * RUBBER_TOP_FRAC;
+    return { base, top: g.max_uswl + Math.max(1, range * 0.1), crest: tubeTop - RUBBER_TUBE_H, tubeTop };
+  }
+  return { base, top: g.max_uswl + Math.max(1.5, range * 0.1) };
+}
+const isDamStructure = (g) => g.structure === 'dam_outlet' || g.structure === 'rubber_weir';
+const valveFrac = (g, t) => (g.max_gate_opening1 > 0 && t.gate_opening1 != null ? Math.min(1, t.gate_opening1 / g.max_gate_opening1) : 0);
+
+function damSvg(g, t) {
+  const W = 300, H = 140, top = 14, bottom = H - 16;
+  const L = damLevels(g);
+  const Y = (v) => bottom - ((v - L.base) / (L.top - L.base)) * (bottom - top);
+  const yU = Y(t.uswl);
+  const ground = `<rect x="0" y="${bottom}" width="${W}" height="${H - bottom}" fill="var(--ground)"/>`;
+  const usLabel = `<text x="6" y="${yU - 4}" font-size="11" fill="var(--ink)">USWL ${fmt(t.uswl)}</text>`;
+
+  if (g.structure === 'dam_outlet') {
+    const yC = top + 6;                                     // dam crest
+    const xFace = (yy) => 70 + ((bottom - yy) / (bottom - yC)) * 70;
+    const f = valveFrac(g, t), pY = bottom - 13, pH = 9;
+    return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ท่อลอดใต้เขื่อน ${esc(g.gate_name)}">
+      <polygon points="0,${yU} ${xFace(yU)},${yU} 70,${bottom} 0,${bottom}" fill="var(--water)" opacity=".85"/>
+      <polygon points="70,${bottom} 140,${yC} 160,${yC} 230,${bottom}" fill="#8f8a6a"/>
+      <rect x="62" y="${pY}" width="176" height="${pH}" fill="#5b6470" opacity=".9"/>
+      <rect x="62" y="${pY + 2}" width="176" height="${pH - 4}" fill="var(--water)" opacity="${f > 0 ? 0.6 : 0}"/>
+      <rect x="238" y="${pY - 3 - f * pH}" width="4" height="${pH + 3}" fill="var(--gate)"/>
+      <rect x="236" y="${pY - 14}" width="8" height="2" fill="var(--ink)" opacity=".5"/>
+      <rect x="243" y="${pY + pH * (1 - f)}" width="${10 + 45 * f}" height="${pH * f}" fill="var(--water)" opacity="${f > 0 ? 0.85 : 0}"/>
+      ${ground}
+      <text x="150" y="${pY - 6}" font-size="9" fill="var(--ink)" text-anchor="middle">ท่อลอดใต้เขื่อน</text>
+      <text x="${W - 6}" y="${pY - 20}" font-size="11" fill="var(--ink)" text-anchor="end">วาล์ว ${fmt(t.gate_opening1)} m</text>
+      ${usLabel}
+    </svg>`;
+  }
+
+  // rubber_weir: overflow weir with an inflatable rubber tube on the crest
+  const yC = Y(L.crest), yT = Y(L.tubeTop), rY = (yC - yT) / 2;
+  const over = t.uswl - L.tubeTop;
+  const xFace = (yy) => (yy <= yC ? 128 : 60 + ((bottom - yy) / (bottom - yC)) * 70);
+  const sw = Math.max(2, Math.min(9, (Y(L.tubeTop) - Y(L.tubeTop + Math.max(0, over))) * 0.7));
+  const overflow = over > 0
+    ? `<polyline points="150,${Math.max(yU, yT - sw)} 158,${yC + sw / 2} 250,${bottom - sw / 2} ${W},${bottom - sw / 2}" fill="none" stroke="var(--water)" stroke-width="${sw}" stroke-linejoin="round" opacity=".9"/>`
+    : '';
+  return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ฝายท่อยาง ${esc(g.gate_name)}">
+    <polygon points="${over > 0 ? `0,${yU} 152,${yU} 152,${yC} 60,${bottom} 0,${bottom}` : `0,${yU} ${xFace(yU)},${yU} 60,${bottom} 0,${bottom}`}" fill="var(--water)" opacity=".85"/>
+    <polygon points="60,${bottom} 130,${yC} 150,${yC} 250,${bottom}" fill="#b9b4a9"/>
+    <ellipse cx="140" cy="${yC - rY}" rx="13" ry="${rY}" fill="#2b2b2b"/>
+    ${overflow}
+    ${ground}
+    <text x="160" y="${yT - 6}" font-size="9" fill="var(--ink)">ท่อยาง</text>
+    <text x="${W - 6}" y="${top + 2}" font-size="11" fill="var(--ink)" text-anchor="end">${over > 0 ? 'น้ำล้นข้ามท่อยาง' : 'เก็บน้ำ (ไม่ล้น)'}</text>
+    ${usLabel}
+  </svg>`;
+}
+
 // ---------- 3D gate model (Three.js) ----------
 
 let THREE = null;
@@ -249,10 +314,7 @@ class Gate3D {
   constructor(container, g) {
     this.container = container;
     this.g = g;
-    const lv = levelsOf(g);
-    this.floor = lv.base;                          // bottom of the drawing
-    this.sillRel = lv.sill - lv.base;              // sill height above it (0 without a real sill)
-    this.wallH = g.max_uswl + 0.4 - this.floor;    // wall top above the bottom
+    this.initLevels();
     this.visible = true;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -292,6 +354,50 @@ class Gate3D {
     this.ro.observe(container);
     this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; });
     this.io.observe(container);
+  }
+
+  initLevels() {
+    const lv = levelsOf(this.g);
+    this.floor = lv.base;                          // bottom of the drawing
+    this.sillRel = lv.sill - lv.base;              // sill height above it (0 without a real sill)
+    this.wallH = this.g.max_uswl + 0.4 - this.floor; // wall top above the bottom (also sets the camera)
+  }
+
+  materials() {
+    return {
+      concrete: new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.9 }),
+      earth: new THREE.MeshStandardMaterial({ color: 0x8f8a6a, roughness: 1 }),
+      steel: new THREE.MeshStandardMaterial({ color: 0xe0962f, metalness: 0.3, roughness: 0.5 }),
+      pipe: new THREE.MeshStandardMaterial({ color: 0x5b6470, metalness: 0.4, roughness: 0.5 }),
+      rubber: new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.7 }),
+      water: new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72 }),
+    };
+  }
+
+  addBox(w, h, d, mat, x, y, z) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    this.scene.add(m);
+    return m;
+  }
+
+  // a cross-section polygon [[x, y], ...] extruded across the channel width (z)
+  addPrism(points, depth, mat) {
+    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    geo.translate(0, 0, -depth / 2);
+    const m = new THREE.Mesh(geo, mat);
+    this.scene.add(m);
+    return m;
+  }
+
+  // water body whose right end follows a sloping face: unit box anchored at its right end
+  addReservoir(mat, depth, leftX) {
+    const geo = new THREE.BoxGeometry(1, 1, depth);
+    geo.translate(-0.5, 0.5, 0);
+    const m = new THREE.Mesh(geo, mat);
+    this.scene.add(m);
+    return { mesh: m, set: (level, rightX) => { m.position.x = rightX; m.scale.x = Math.max(0.01, rightX - leftX); m.scale.y = Math.max(0.01, level); } };
   }
 
   buildStructure() {
@@ -361,6 +467,14 @@ class Gate3D {
     if (!this.state) this.state = structuredClone(this.target);
   }
 
+  update(st, wave) {
+    this.waterUp.scale.y = st.up + wave;
+    this.waterDn.scale.y = st.dn - wave;
+    this.arrow.position.y = st.up + 0.05;
+    this.leaves.forEach((leaf, i) => { leaf.position.y = this.sillRel + st.open[i] + this.leafH / 2; });
+    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up - this.sillRel)); });
+  }
+
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
@@ -376,12 +490,7 @@ class Gate3D {
     st.dn += (tg.dn - st.dn) * k;
     st.open = st.open.map((o, i) => o + (tg.open[i] - o) * k);
 
-    const wave = Math.sin(time / 600) * 0.015;
-    this.waterUp.scale.y = st.up + wave;
-    this.waterDn.scale.y = st.dn - wave;
-    this.arrow.position.y = st.up + 0.05;
-    this.leaves.forEach((leaf, i) => { leaf.position.y = this.sillRel + st.open[i] + this.leafH / 2; });
-    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up - this.sillRel)); });
+    this.update(st, Math.sin(time / 600) * 0.015);
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -396,6 +505,101 @@ class Gate3D {
     this.renderer.domElement.remove();
   }
 }
+
+// Shared by the two dam structures: schematic heights (model units), USWL drives the reservoir.
+class Dam3DBase extends Gate3D {
+  initLevels() {
+    this.lv = damLevels(this.g);
+    this.wallH = 6;                                              // model height of the top level
+    this.sc = this.wallH / (this.lv.top - this.lv.base);
+    this.floor = this.lv.base;
+  }
+  yOf(v) { return (v - this.lv.base) * this.sc; }
+  setTelemetry(t) {
+    this.target = { up: this.yOf(t.uswl), dn: 0, open: [valveFrac(this.g, t)] };
+    if (!this.state) this.state = structuredClone(this.target);
+  }
+}
+
+// mGate1: dam with an outlet pipe under it, valve at the downstream end
+class DamOutlet3D extends Dam3DBase {
+  buildStructure() {
+    const m = this.materials(), Wd = 6, H = this.wallH;
+    this.addBox(19, 0.3, Wd + 1.2, m.earth, 0, -0.15, 0);
+    this.addPrism([[-5.5, 0], [-0.8, H], [0.8, H], [5.5, 0]], Wd, m.earth);
+    this.xFace = (y) => -5.5 + Math.min(y, H) * (4.7 / H);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 12.4, 24), m.pipe);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(0, 0.55, 0);
+    this.scene.add(pipe);
+    this.addBox(11, 0.84, 0.04, m.pipe, 0, 0.55, Wd / 2 + 0.02);   // pipe path shown on the dam face
+    for (const z of [-0.6, 0.6]) this.addBox(0.15, 2.2, 0.15, m.concrete, 6.45, 1.1, z);
+    this.addBox(0.15, 0.15, 1.35, m.concrete, 6.45, 2.2, 0);
+    this.valve = this.addBox(0.12, 0.9, 1.0, m.steel, 6.3, 0.55, 0);
+    const jetGeo = new THREE.BoxGeometry(1, 1, 0.8);
+    jetGeo.translate(0.5, 0.5, 0);
+    this.jet = new THREE.Mesh(jetGeo, m.water);
+    this.jet.position.set(6.4, 0.13, 0);
+    this.scene.add(this.jet);
+    this.stream = this.addBox(2.6, 1, 1.6, m.water, 8.1, 0, 0);
+    this.reservoir = this.addReservoir(m.water, Wd, -9.5);
+    this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-8.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
+    this.scene.add(this.arrow);
+  }
+  update(st, wave) {
+    const level = st.up + wave, f = Math.max(0, st.open[0]);
+    this.reservoir.set(level, this.xFace(level));
+    this.arrow.position.y = level + 0.05;
+    this.valve.position.y = 0.55 + f * 0.84;
+    this.jet.visible = f > 0.01;
+    this.jet.scale.set(0.3 + 2.2 * f, Math.max(0.01, 0.84 * f), 1);
+    this.stream.scale.y = 0.04 + 0.12 * f;
+    this.stream.position.y = this.stream.scale.y / 2;
+  }
+}
+
+// mGate2: overflow weir with an inflatable rubber tube on the crest
+class RubberWeir3D extends Dam3DBase {
+  buildStructure() {
+    const m = this.materials(), Wd = 6;
+    const yC = this.yOf(this.lv.crest), r = ((this.lv.tubeTop - this.lv.crest) * this.sc) / 2;
+    this.yC = yC;
+    this.addBox(19, 0.3, Wd + 1.2, m.earth, 0, -0.15, 0);
+    this.addPrism([[-4, 0], [-0.7, yC], [0.7, yC], [5.5, 0]], Wd, m.concrete);
+    this.xFace = (y) => (y >= yC ? 0 : -4 + y * (3.3 / yC));
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, Wd, 32), m.rubber);
+    tube.rotation.x = Math.PI / 2;
+    tube.scale.set(0.75, 1, r);                                   // flattened tube, height 2r
+    tube.position.set(0, yC + r, 0);
+    this.scene.add(tube);
+    this.topY = yC + 2 * r;
+    this.sheet = this.addBox(1.6, 1, Wd, m.water, 0.1, 0, 0);       // overflow over the tube
+    const slopeLen = Math.hypot(4.8, yC);
+    const slope = new THREE.BoxGeometry(slopeLen, 1, Wd);
+    slope.translate(0, 0.5, 0);
+    this.slope = new THREE.Mesh(slope, m.water);
+    this.slope.rotation.z = -Math.atan2(yC, 4.8);
+    this.slope.position.set(0.7 + 2.4, yC / 2, 0);
+    this.scene.add(this.slope);
+    this.pool = this.addBox(3.6, 1, Wd, m.water, 7.4, 0, 0);
+    this.reservoir = this.addReservoir(m.water, Wd, -9.5);
+    this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-8.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
+    this.scene.add(this.arrow);
+  }
+  update(st, wave) {
+    const level = st.up + wave, d = level - this.topY;
+    this.reservoir.set(level, this.xFace(level));
+    this.arrow.position.y = level + 0.05;
+    const on = d > 0.01;
+    this.sheet.visible = this.slope.visible = this.pool.visible = on;
+    if (!on) return;
+    this.sheet.scale.y = d; this.sheet.position.y = this.topY + d / 2 - 0.05;
+    this.slope.scale.y = Math.max(0.05, d * 0.4);
+    this.pool.scale.y = Math.max(0.05, d * 0.3); this.pool.position.y = this.pool.scale.y / 2;
+  }
+}
+
+const MODEL_CLASSES = { dam_outlet: DamOutlet3D, rubber_weir: RubberWeir3D };
 
 // ---------- gate cards ----------
 
@@ -440,7 +644,7 @@ function ensureCard(g) {
   let model = null;
   if (THREE) {
     try {
-      model = new Gate3D(viz3d, g);
+      model = new (MODEL_CLASSES[g.structure] || Gate3D)(viz3d, g);
       viz3d.insertAdjacentHTML('beforeend', '<span class="tag up"></span><span class="tag dn"></span><span class="tag mid"></span>');
     } catch (err) {
       console.warn('สร้างโมเดล 3D ไม่ได้ ใช้ภาพ 2D แทน:', err);
@@ -466,17 +670,24 @@ function renderCards(telemetry) {
         .map((n) => `<div class="metric na"><span class="name">${n}</span><span class="bar"></span><span class="val">–</span></div>`).join('');
       continue;
     }
-    c.badge.textContent = t.gate_count ? `${t.gate_count} บาน` : 'USWL เท่านั้น';
+    const dam = isDamStructure(g);
+    c.badge.textContent = g.structure === 'dam_outlet' ? 'ท่อลอดใต้เขื่อน' : g.structure === 'rubber_weir' ? 'ฝายท่อยาง'
+      : t.gate_count ? `${t.gate_count} บาน` : 'USWL เท่านั้น';
     if (c.model) {
       c.model.setTelemetry(t);
-      c.viz3d.querySelector('.tag.up').textContent = `เหนือน้ำ USWL ${fmt(t.uswl)}`;
-      c.viz3d.querySelector('.tag.dn').textContent = t.dswl == null ? 'ท้ายน้ำ DSWL N/A' : `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
-      c.viz3d.querySelector('.tag.mid').textContent = t.delta_h == null ? 'ΔH N/A' : `ΔH ${fmt(t.delta_h)} m`;
+      c.viz3d.querySelector('.tag.up').textContent = `${dam ? 'อ่างเก็บน้ำ' : 'เหนือน้ำ'} USWL ${fmt(t.uswl)}`;
+      c.viz3d.querySelector('.tag.dn').textContent = g.structure === 'dam_outlet' ? `วาล์วเปิด ${fmt(t.gate_opening1)} m`
+        : g.structure === 'rubber_weir' ? (t.uswl > damLevels(g).tubeTop ? 'น้ำล้นข้ามท่อยาง' : 'เก็บน้ำ (ไม่ล้น)')
+        : t.dswl == null ? 'ท้ายน้ำ DSWL N/A' : `ท้ายน้ำ DSWL ${fmt(t.dswl)}`;
+      c.viz3d.querySelector('.tag.mid').textContent = dam ? 'แผนภาพ ไม่ตามสเกล' : t.delta_h == null ? 'ΔH N/A' : `ΔH ${fmt(t.delta_h)} m`;
     }
     c.viz2d.innerHTML = sectionSvg(g, t);
     const mg = g.kind === 'mgate';
     const goNa = mg && t.gate_count === 0 ? 'not generate' : 'ไม่มีบาน';
-    c.metrics.innerHTML = `
+    c.metrics.innerHTML = dam ? `
+      ${metricRow('USWL', t.uswl, g.min_uswl, g.max_uswl)}
+      ${g.structure === 'dam_outlet' ? metricRow('เปิดวาล์ว', t.gate_opening1, g.min_gate_opening1, g.max_gate_opening1) : ''}
+      <div class="flow"><span>${g.structure === 'dam_outlet' ? 'ท่อลอดใต้เขื่อน + วาล์วท้ายท่อ' : 'ฝายน้ำล้น + ท่อยางเป่าลม'}</span>${g.same_uswl_as ? `<span>อ่างเดียวกับ ${esc(g.same_uswl_as)}</span>` : ''}</div>` : `
       ${metricRow('USWL', t.uswl, g.min_uswl, g.max_uswl)}
       ${metricRow('ΔH', t.delta_h, g.min_delta_h, g.max_delta_h, g.kind === 'mgate' ? 'N/A' : 'ไม่มีบาน')}
       ${metricRow('DSWL', t.dswl, g.min_dswl, g.max_dswl, mg ? 'N/A' : 'ไม่มีบาน')}

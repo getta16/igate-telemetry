@@ -1,7 +1,7 @@
 # iGate Telemetry
 
 หน้าเว็บแสดงประตูน้ำ iGate1–8 (มุมมอง 2D / 3D) พร้อม API แบบ JSON
-ค่าระดับน้ำและระยะเปิดบานเป็น**ค่าสุ่มจำลอง**ภายในช่วง min–max จากชีต `iGateTelemerty` ใน `iGateTelemetry.xlsx` (สุ่มใหม่ทุก 15 นาที)
+ค่าระดับน้ำและระยะเปิดบานเป็น**ค่าสุ่มจำลอง**ภายในช่วง min–max จากชีต `iGateTelemerty` ใน `iGateTelemetry.xlsx` (สุ่มใหม่ทุก 5 นาที)
 
 ## API (GET, JSON)
 
@@ -32,8 +32,11 @@ API ใช้รูปแบบเดียวกับ iGate แต่ขึ้
 - Go2 = `same as Go1` / ตัวเลข / `no second gate`, Go3 = `same as Go2` / `same as Go1` / ตัวเลข / `no third gate`
 - Flow_Regime: DSWL > Sill_Elev = `Submerged_Check`, ไม่งั้น `Free_Or_Sill` (ไม่มีกฎ ΔH = `No_Delta_Rule`)
 - "mGate 1 and 2 use the same USWL": ตั้งไว้ที่ `shared_uswl` ใน `lib/sites.js` ทุกรอบสุ่ม mGate2 จะได้ USWL เท่ากับ mGate1 (API มี `same_uswl_as`)
+- รูปแบบโครงสร้างที่วาด (`structures` ใน `lib/sites.js`, API มี `structure`): mGate1 = `dam_outlet` ท่อลอดใต้เขื่อน มีวาล์วท้ายท่อ (Go1 = ระยะเปิดวาล์ว),
+  mGate2 = `rubber_weir` ฝายน้ำล้นที่มีท่อยางเป่าลม, ประตูอื่น = `gate` ประตูระบาย ทั้งสองอยู่อ่างเดียวกันจึงใช้ USWL เท่ากัน
+  ความสูงเขื่อน ท่อ และท่อยางไม่มีในข้อมูล ภาพจึงเป็นแผนภาพ (ท่อยางสมมติสูง 2 ม. ยอดอยู่กึ่งกลางช่วง USWL ดู `RUBBER_TUBE_H`, `RUBBER_TOP_FRAC` ใน `public/index.html`)
 - ระยะห่าง (STEP_USWL 0.5, STEP_DELTA 0.25, STEP_DSWL 0.5, STEP_GO1 0.5) แก้ได้ที่ `steps` ใน `lib/sites.js`
-- ค่าล่าสุด (telemetry) = สุ่ม 1 แถวจาก dataset ของแต่ละประตู ทุก 15 นาที
+- ค่าล่าสุด (telemetry) = สุ่ม 1 แถวจาก dataset ของแต่ละประตู ทุก 5 นาที
 
 เมื่อแก้ค่าในชีต `mGate` หรือ `iGateTelemerty`: รัน `npm run build` (เขียน `data/gates.json` และ `data/mgates.json`) แล้ว commit และ push ไฟล์ทั้งสอง
 
@@ -52,4 +55,4 @@ npm run build      # อ่าน Excel แล้วเขียน data/gates.j
 git add data/gates.json && git commit -m "Update gate ranges" && git push
 ```
 
-GitHub Actions (`.github/workflows/pages.yml`) จะสร้างเว็บจาก `data/gates.json` และสุ่มค่าใหม่ทุก 15 นาที
+GitHub Actions (`.github/workflows/pages.yml`) จะสร้างเว็บจาก `data/gates.json` และสุ่มค่าใหม่ทุก 5 นาที

@@ -10,7 +10,7 @@ const { thaiTimestamp, loadSiteGates, generateReadings, isPending, mgateDataset 
 const { SITES } = require('./lib/sites');
 
 const PORT = Number(process.env.PORT) || 3000;
-const INTERVAL_SEC = Number(process.env.GENERATE_INTERVAL_SEC) || 15 * 60; // every 15 minutes
+const INTERVAL_SEC = Number(process.env.GENERATE_INTERVAL_SEC) || 5 * 60; // every 5 minutes
 const HISTORY_LIMIT = 100;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 

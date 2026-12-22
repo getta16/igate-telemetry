@@ -26,7 +26,8 @@
         "dswl": "not generate",
         "gate_opening2": "not generate",
         "gate_opening3": "not generate"
-      }
+      },
+      "structure": "dam_outlet"
     },
     {
       "gate_name": "mGate2",
@@ -44,7 +45,8 @@
         "gate_opening2": "not generate",
         "gate_opening3": "not generate"
       },
-      "same_uswl_as": "mGate1"
+      "same_uswl_as": "mGate1",
+      "structure": "rubber_weir"
     },
     {
       "gate_name": "mGate3",
