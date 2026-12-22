@@ -1,0 +1,8 @@
+# Cloudflare Worker: page + JSON API (see worker/index.js). Deploy with: npm run deploy:worker
+name = "igate-telemetry"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

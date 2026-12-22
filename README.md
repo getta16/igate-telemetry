@@ -1,7 +1,11 @@
 # iGate Telemetry
 
 หน้าเว็บแสดงประตูน้ำ iGate1–8 (มุมมอง 2D / 3D) พร้อม API แบบ JSON
-ค่าระดับน้ำและระยะเปิดบานเป็น**ค่าสุ่มจำลอง**ภายในช่วง min–max จากชีต `iGateTelemerty` ใน `iGateTelemetry.xlsx` (สุ่มใหม่ทุก 5 นาที)
+ค่าระดับน้ำและระยะเปิดบานเป็น**ค่าสุ่มจำลอง**ภายในช่วง min–max จากชีต `iGateTelemerty` ใน `iGateTelemetry.xlsx`
+
+ค่าเปลี่ยน**ทุก 5 นาทีตามนาฬิกา** (xx:00, xx:05, xx:10, ...) แต่ละรอบใช้ตัวสุ่มที่ตั้งต้นจากเลขรอบเวลา
+จึงคำนวณได้ทุกเมื่อโดยไม่ต้องมีตัวตั้งเวลาหรือที่เก็บข้อมูล (`lib/generate.js`, `lib/api.js`)
+API และหน้าเว็บรันบน **Cloudflare Worker** (`worker/index.js`) ส่วน GitHub Pages เป็นสำเนาของหน้าเว็บที่ดึงค่าจาก Worker
 
 ## API (GET, JSON)
 
@@ -9,9 +13,9 @@
 |---|---|
 | `api/gates.json` | ช่วงค่าของทุกประตู |
 | `api/gates/{gate}.json` | ช่วงค่าของประตูเดียว เช่น `api/gates/iGate1.json` |
-| `api/telemetry.json` | ค่าล่าสุดของทุกประตู |
+| `api/telemetry.json` | ค่าล่าสุดของทุกประตู (มี `next_update` = เวลาที่ค่าจะเปลี่ยนรอบถัดไป) |
 | `api/telemetry/{gate}.json` | ค่าล่าสุดของประตูเดียว |
-| `api/telemetry/{gate}/history.json` | ประวัติ 100 ครั้งล่าสุด |
+| `api/telemetry/{gate}/history.json` | ประวัติ 100 รอบล่าสุด (รอบละ 5 นาที) |
 
 ฟิลด์ช่วงค่า: `min_uswl`, `max_uswl`, `min_delta_h`, `max_delta_h`, `min_dswl`, `max_dswl` (คำนวณจาก USWL − ΔH),
 `min_gate_opening1`, `max_gate_opening1`, `min_gate_opening2`, `max_gate_opening2` (`null` = ไม่มีบานที่ 2), `gate_count`
@@ -46,13 +50,15 @@ API ใช้รูปแบบเดียวกับ iGate แต่ขึ้
 npm start          # http://localhost:3000 อ่านค่าจาก iGateTelemetry.xlsx โดยตรง
 ```
 
-## อัปเดตช่วงค่าบน GitHub Pages
+## อัปเดตช่วงค่า (หลังแก้ Excel)
 
-ไฟล์ Excel ไม่ได้ขึ้น GitHub เมื่อแก้ Excel แล้วให้รัน
+ไฟล์ Excel ไม่ได้ขึ้น GitHub เมื่อแก้ Excel แล้ว:
 
 ```
-npm run build      # อ่าน Excel แล้วเขียน data/gates.json
-git add data/gates.json && git commit -m "Update gate ranges" && git push
+npm run build              # อ่าน Excel แล้วเขียน data/gates.json และ data/mgates.json
+npm run deploy:worker      # อัปโหลด Worker ใหม่ (ใช้ data/*.json)
+git add data && git commit -m "Update gate ranges" && git push
 ```
 
-GitHub Actions (`.github/workflows/pages.yml`) จะสร้างเว็บจาก `data/gates.json` และสุ่มค่าใหม่ทุก 5 นาที
+`deploy:worker` ใช้ `CLOUDFLARE_API_TOKEN` จากไฟล์ `.env` (ไม่ขึ้น GitHub) Worker อยู่ที่ https://igate-telemetry.igate-telemetry.workers.dev
+URL ของ Worker ตั้งไว้ที่ `API_ORIGIN` ใน `lib/sites.js` ซึ่ง GitHub Pages ใช้ดึงค่า

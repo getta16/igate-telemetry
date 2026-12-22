@@ -2,11 +2,13 @@
   "name": "igate-telemetry",
   "version": "1.0.0",
   "private": true,
-  "description": "Web page and JSON API for simulated iGate telemetry, driven by iGateTelemetry.xlsx",
+  "description": "Web page and JSON API for simulated iGate / mGate telemetry (values change every 5 minutes)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "node scripts/build.js"
+    "build": "node scripts/build.js",
+    "deploy:worker": "npx wrangler@4 deploy",
+    "dev:worker": "npx wrangler@4 dev"
   },
   "engines": {
     "node": ">=18"

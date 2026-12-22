@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="api-base" content="">
 <title>iGate Telemetry</title>
 <style>
   :root {
@@ -783,14 +784,17 @@ function renderBanner() {
   }
 }
 
-function setStatus(telemetry) {
+const thaiTime = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });
+function setStatus(telemetry, next) {
   if (gatesMeta.pending) {
     $('status').textContent = 'รอข้อมูลจริง';
     $('status').classList.remove('error');
     return;
   }
   const ts = telemetry[0] && telemetry[0].timestamp;
-  $('status').textContent = ts ? 'อัปเดตล่าสุด ' + new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }) : 'ยังไม่มีข้อมูล';
+  $('status').textContent = ts
+    ? 'อัปเดตล่าสุด ' + thaiTime(ts) + (next ? ' · ค่าถัดไป ' + new Date(next).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) : '')
+    : 'ยังไม่มีข้อมูล';
   $('status').classList.remove('error');
 }
 
@@ -798,6 +802,9 @@ function showError(err) {
   $('status').textContent = 'ติดต่อเซิร์ฟเวอร์ไม่ได้: ' + err.message;
   $('status').classList.add('error');
 }
+
+// Where the API is: same site (local server / Cloudflare Worker), or the Worker for the GitHub Pages copy
+const API_BASE = document.querySelector('meta[name="api-base"]').content;
 
 async function getJson(url, opts) {
   const res = await fetch(url, { cache: 'no-store', ...opts });
@@ -807,7 +814,7 @@ async function getJson(url, opts) {
 }
 
 async function loadGates() {
-  const data = await getJson(SITE.api + 'gates.json');
+  const data = await getJson(API_BASE + SITE.api + 'gates.json');
   gates = data.gates;
   gatesMeta = data;
   renderConfig();
@@ -817,15 +824,16 @@ async function loadGates() {
 async function loadTelemetry() {
   try {
     await loadGates(); // picks up edits to the Excel file
-    const data = await getJson(SITE.api + 'telemetry.json');
+    const data = await getJson(API_BASE + SITE.api + 'telemetry.json');
     renderCards(data.telemetry);
-    setStatus(data.telemetry);
+    setStatus(data.telemetry, data.next_update);
+    scheduleNext(data.next_update);
   } catch (err) { showError(err); }
 }
 
 // ---------- API list with full URLs ----------
 
-const apiUrl = (rel) => new URL(rel, location.href).href;
+const apiUrl = (rel) => new URL(API_BASE + rel, location.href).href;
 
 function renderApiList() {
   const example = gates[0] ? gates[0].gate_name : `${SITE.title}1`;
@@ -835,7 +843,7 @@ function renderApiList() {
     [`${A}gates/${example}.json`, `ช่วงค่าของประตูเดียว (เปลี่ยน ${example} เป็นชื่อประตูอื่นได้)`],
     [`${A}telemetry.json`, 'ค่าที่สุ่มล่าสุดของทุกประตู'],
     [`${A}telemetry/${example}.json`, 'ค่าที่สุ่มล่าสุดของประตูเดียว'],
-    [`${A}telemetry/${example}/history.json`, 'ประวัติค่าที่สุ่ม 100 ครั้งล่าสุด'],
+    [`${A}telemetry/${example}/history.json`, 'ประวัติ 100 รอบล่าสุด (รอบละ 5 นาที)'],
   ];
   const mg = SITE.id === 'mgate';
   if (mg) {
@@ -857,9 +865,18 @@ function renderApiList() {
   }).join('');
 }
 
+// refresh right after each 5-minute change, plus a slow poll as a fallback
+let nextTimer = null;
+function scheduleNext(next) {
+  clearTimeout(nextTimer);
+  if (!$('auto').checked || !next) return;
+  const wait = new Date(next).getTime() - Date.now() + 1500;
+  if (wait > 0 && wait < 3600e3) nextTimer = setTimeout(loadTelemetry, wait);
+}
 function setAuto(on) {
   clearInterval(timer);
-  if (on) timer = setInterval(loadTelemetry, 30000);
+  clearTimeout(nextTimer);
+  if (on) timer = setInterval(loadTelemetry, 60000);
 }
 $('auto').addEventListener('change', (e) => setAuto(e.target.checked));
 

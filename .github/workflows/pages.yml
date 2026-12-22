@@ -3,8 +3,6 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '*/5 * * * *' # new simulated telemetry every 5 minutes (GitHub's shortest schedule)
   workflow_dispatch:
 
 permissions:
@@ -29,10 +27,8 @@ jobs:
           node-version: 22
       - id: pages
         uses: actions/configure-pages@v5
-      - name: Build site and API JSON
+      - name: Build the page (values and API come from the Cloudflare Worker, see lib/sites.js)
         run: node scripts/build.js
-        env:
-          PAGES_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
