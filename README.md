@@ -20,12 +20,14 @@ API และหน้าเว็บรันบน **Cloudflare Worker** (`wor
 ฟิลด์ช่วงค่า: `min_uswl`, `max_uswl`, `min_delta_h`, `max_delta_h`, `min_dswl`, `max_dswl` (คำนวณจาก USWL − ΔH),
 `min_gate_opening1`, `max_gate_opening1`, `min_gate_opening2`, `max_gate_opening2` (`null` = ไม่มีบานที่ 2), `gate_count`
 
+ประตูที่มีมากกว่า 1 บาน ทุกบานเปิดเท่ากันเสมอ (`gate_opening2` = `gate_opening1`)
+
 ## mGate (หน้า `mgate.html`)
 
 มี 6 ประตู (mGate1–6) ข้อมูลมาจากชีต `mGate` ในไฟล์ `iGateTelemetry.xlsx` (ไฟล์เดียวกับ iGate)
 
 API ใช้รูปแบบเดียวกับ iGate แต่ขึ้นต้นด้วย `api/mgate/` เช่น `api/mgate/gates.json`, `api/mgate/telemetry/mGate1.json`
-และมีเพิ่ม `api/mgate/dataset.json`, `api/mgate/dataset/{gate}.json` = ทุกแถวที่ app script สร้าง (เหมือนชีต `Generated_Data`)
+และมีเพิ่ม `api/mgate/dataset.json`, `api/mgate/dataset/{gate}.json` = ทุกแถวตามกติกาของ app script (ต่างจากชีต `Generated_Data` ที่ Min_Go1 และกฎบานพ้นน้ำด้านล่าง)
 
 กติกาของ mGate ทำตาม app script `generateGateDataset` และเกณฑ์ใต้ตารางในชีต (ดู `lib/mgate.js`):
 - รูปแบบชีต `mGate`: แถว 1 หัวตาราง, แถว 2 ชื่อคอลัมน์, ข้อมูลเริ่มแถว 3 ถึงแถวว่างแรก คอลัมน์ A–L =
@@ -34,6 +36,8 @@ API ใช้รูปแบบเดียวกับ iGate แต่ขึ้
 - `not generate` ที่ Delta_H = ไม่มีกฎ ΔH: ถ้าคอลัมน์ DSWL เป็น `not generate` ด้วย จะไม่มี DSWL (mGate1/2) ไม่งั้น DSWL = USWL − 0.5
 - Max_Delta_H เป็นตัวเลข หรือ `USWL-Sill_Elev-0.5`, DSWL = USWL − ΔH
 - Go2 = `same as Go1` / ตัวเลข / `no second gate`, Go3 = `same as Go2` / `same as Go1` / ตัวเลข / `no third gate`
+- Min_Go1 = 0.1 ทุกประตูที่มีค่าเปิดบาน: ตั้งไว้ที่ `min_go1` ใน `lib/sites.js` และใช้แทนค่า Min_Go1 ในชีต
+- บานพ้นน้ำ (Go1 ≥ USWL − Sill_Elev) ใช้เฉพาะ ΔH ต่ำสุด เพราะบานไม่ได้กั้นน้ำแล้ว ระดับสองฝั่งจึงต้องใกล้กัน (กฎนี้ไม่มีใน app script)
 - Flow_Regime: DSWL > Sill_Elev = `Submerged_Check`, ไม่งั้น `Free_Or_Sill` (ไม่มีกฎ ΔH = `No_Delta_Rule`)
 - "mGate 1 and 2 use the same USWL": ตั้งไว้ที่ `shared_uswl` ใน `lib/sites.js` ทุกรอบสุ่ม mGate2 จะได้ USWL เท่ากับ mGate1 (API มี `same_uswl_as`)
 - รูปแบบโครงสร้างที่วาด (`structures` ใน `lib/sites.js`, API มี `structure`): mGate1 = `dam_outlet` ท่อลอดใต้เขื่อน มีวาล์วท้ายท่อ (Go1 = ระยะเปิดวาล์ว),
