@@ -101,7 +101,7 @@
 <main>
   <div class="pending-banner" id="pending-banner" hidden></div>
   <div class="grid" id="gates"></div>
-  <p class="note">โมเดล 3D เป็นภาพจำลอง (ลากเมาส์เพื่อหมุน, เลื่อนล้อเพื่อซูม): ระดับน้ำและระยะเปิดบานวาดตามมาตราส่วนเมตรของแต่ละประตู ส่วนพื้นธรณีประตูและขนาดช่องน้ำไม่ได้มาจากข้อมูลจริง แถบใต้ภาพแสดงค่าปัจจุบันเทียบกับช่วง min–max ใน Excel</p>
+  <p class="note">โมเดล 3D เป็นภาพจำลอง (ลากเมาส์เพื่อหมุน, เลื่อนล้อเพื่อซูม): ระดับน้ำและระยะเปิดบานวาดตามมาตราส่วนเมตรของแต่ละประตู DSWL คำนวณจาก USWL และระยะเปิดบานด้วยสมการการไหลผ่านบาน โดยสมมติค่าของคลองท้ายน้ำ ส่วนขนาดช่องน้ำ (และธรณีประตูของ iGate) ไม่ได้มาจากข้อมูลจริง แถบใต้ภาพแสดงค่าปัจจุบันเทียบกับช่วง min–max ใน Excel</p>
 
   <h2 id="config-title">ช่วงค่าจาก Excel</h2>
   <div class="table-wrap">
@@ -183,6 +183,29 @@ function metricRow(label, value, lo, hi, naText = 'ไม่มีบาน') {
   </div>`;
 }
 
+// Water surface along the channel (x in m, leaf from LEAF_X0 to LEAF_X1). Levels share one datum:
+// f = { up, dn, gate: level just behind the leaf, sill, open, state }
+const LEAF_X0 = 0.14, LEAF_X1 = 0.36;
+const smooth = (u) => { const k = Math.max(0, Math.min(1, u)); return k * k * (3 - 2 * k); };
+const mix = (a, b, k) => a + (b - a) * k;
+function jumpSpan(f) { // free jet: the hydraulic jump starts and ends here
+  const x0 = LEAF_X1 + 1.4;
+  return [x0, x0 + Math.max(1, Math.min(3.5, 5 * (f.dn - f.gate)))];
+}
+function surfaceAt(f, x) {
+  if (f.state === 'open') return mix(f.up, f.dn, smooth((x + 1.2) / 3)); // leaf clear: gentle drawdown
+  if (x <= LEAF_X0) return f.up;
+  if (x < LEAF_X1) return Math.min(f.up, f.sill + f.open);               // water filling the opening
+  if (f.state === 'free') {
+    const [x0, x1] = jumpSpan(f);
+    if (x >= x0) return mix(f.gate, f.dn, smooth((x - x0) / (x1 - x0)));
+    return mix(Math.min(f.up, f.sill + f.open), f.gate, smooth((x - LEAF_X1) / Math.max(0.3, f.open)));
+  }
+  const len = Math.max(1.5, Math.min(5, 5 * (f.dn - f.gate)));           // submerged: dip behind the leaf, then recovery
+  return mix(f.gate, f.dn, smooth((x - LEAF_X1) / len));
+}
+const FLOW_STATES = { free: 'ไหลอิสระ (มีน้ำกระโดด)', submerged: 'ไหลแบบจม', open: 'บานพ้นน้ำ' };
+
 function sectionSvg(g, t) {
   if (isDamStructure(g)) return damSvg(g, t);
   // Schematic cross-section. Vertical scale per gate: floor (schematic) to max USWL.
@@ -203,10 +226,16 @@ function sectionSvg(g, t) {
   const leafSvg = leaves.map((open, i) => {
     const x = gx + i * (lw + 2);
     const yLeafBottom = y(sill + open);
-    return `<rect x="${x}" y="${top - 6}" width="${lw}" height="${yLeafBottom - top + 6}" fill="var(--gate)" rx="1"/>
-            <rect x="${x}" y="${yLeafBottom}" width="${lw}" height="${Math.max(0, yS - yLeafBottom)}" fill="var(--water)" opacity=".55"/>`;
+    const yFill = Math.max(yLeafBottom, (yU + yD) / 2 > yLeafBottom ? (yU + yD) / 2 : yLeafBottom);
+    return `<rect x="${x}" y="${top - 6}" width="${lw}" height="${Math.max(0, yLeafBottom - top + 6)}" fill="var(--gate)" rx="1"/>
+            <rect x="${x}" y="${yFill}" width="${lw}" height="${Math.max(0, yS - yFill)}" fill="var(--water)" opacity=".55"/>`;
   }).join('');
 
+  const prof = { up: t.uswl, dn: t.dswl, gate: t.level_at_gate ?? t.dswl, sill, open: leaves[0] ?? 0, state: t.flow_state };
+  const dnLine = Array.from({ length: 41 }, (_, i) => {
+    const k = i / 40;
+    return `${gx + gw + k * (W - gx - gw)},${y(surfaceAt(prof, LEAF_X1 + k * (REACH - LEAF_X1)))}`;
+  }).join(' ');
   const midY = (yU + yD) / 2;
   const noLeaf = leaves.length ? '' : `<rect x="${gx}" y="${top - 6}" width="${gw}" height="${bottom - top + 6}" fill="none" stroke="var(--muted)" stroke-dasharray="3 3"/>
     <text x="${gx + gw / 2}" y="${top - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">ไม่มีข้อมูลบาน</text>`;
@@ -218,7 +247,7 @@ function sectionSvg(g, t) {
     : `<text x="${W - 6}" y="${bottom - 6}" font-size="11" fill="var(--muted)" text-anchor="end">DSWL N/A</text>`;
   return `<svg class="section" viewBox="0 0 ${W} ${H}" role="img" aria-label="ภาพตัดขวาง ${esc(g.gate_name)}">
     <rect x="0" y="${yU}" width="${gx}" height="${bottom - yU}" fill="var(--water)" opacity=".85"/>
-    ${hasDn ? `<rect x="${gx + gw}" y="${yD}" width="${W - gx - gw}" height="${bottom - yD}" fill="var(--water)" opacity=".85"/>` : ''}
+    ${hasDn ? `<polygon points="${gx + gw},${bottom} ${dnLine} ${W},${bottom}" fill="var(--water)" opacity=".85"/>` : ''}
     ${sillSvg}
     ${leafSvg}${noLeaf}
     <rect x="0" y="${bottom}" width="${W}" height="${H - bottom}" fill="var(--ground)"/>
@@ -311,6 +340,96 @@ const CH_WIDTH = 4;    // channel width (m), schematic
 const REACH = 7;       // length of upstream / downstream reach shown (m)
 const LEAF_T = 0.22;   // gate leaf thickness (m)
 
+const WATER_COLS = 5; // vertices across the channel
+
+// A body of water that follows the ground: each cross-section x has its own bottom and top, so
+// the water never enters the bed, the dam face or the weir. Rebuilt in place every frame.
+class WaterBody {
+  constructor(scene, material, count) {
+    this.n = count;
+    const M = WATER_COLS, V = M + 4; // per section: M top vertices, then near top/bottom, far top/bottom
+    this.pos = new Float32Array(count * V * 3);
+    const idx = [];
+    for (let i = 0; i < count - 1; i++) {
+      const a = i * V, b = a + V;
+      for (let k = 0; k < M - 1; k++) idx.push(a + k, b + k, a + k + 1, b + k, b + k + 1, a + k + 1);
+      idx.push(a + M, a + M + 1, b + M, b + M, a + M + 1, b + M + 1);                 // near side
+      idx.push(a + M + 2, b + M + 2, a + M + 3, b + M + 2, b + M + 3, a + M + 3);     // far side
+    }
+    const e = (count - 1) * V + M;
+    idx.push(M, M + 2, M + 1, M + 2, M + 3, M + 1, e, e + 1, e + 2, e + 2, e + 1, e + 3); // two ends
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    this.geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(this.geo, material);
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+  }
+  // section(i) -> { x, bot, top, half (half width), amp (wave height) }
+  set(section, time) {
+    const M = WATER_COLS, p = this.pos;
+    let o = 0;
+    const put = (x, y, z) => { p[o++] = x; p[o++] = y; p[o++] = z; };
+    for (let i = 0; i < this.n; i++) {
+      const { x, bot, top: surface, half, amp = 0 } = section(i);
+      const top = Math.max(bot, surface);
+      const a = Math.min(amp, (top - bot) * 0.25);
+      const wave = (z) => top + a * (Math.sin(4 * x - 5 * time + 1.7 * z) * 0.6 + Math.sin(7.3 * x - 8 * time - 2.9 * z) * 0.4);
+      for (let k = 0; k < M; k++) { const z = half * (1 - (2 * k) / (M - 1)); put(x, wave(z), z); }
+      put(x, wave(half), half); put(x, bot, half);
+      put(x, wave(-half), -half); put(x, bot, -half);
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.computeVertexNormals();
+  }
+}
+
+// Streaks carried by the flow (speed = discharge / depth, so they rush where the water is thin)
+// and foam where it is turbulent.
+class FlowMarks {
+  constructor(scene, x0, x1, streaks = 110, foam = 90) {
+    this.x0 = x0; this.x1 = x1;
+    this.p = Array.from({ length: streaks }, () => ({ x: mix(x0, x1, Math.random()), s: 0.06 + 0.88 * Math.random(), z: 1.8 * Math.random() - 0.9 }));
+    this.line = new Float32Array(streaks * 6);
+    this.lines = this.add(scene, THREE.LineSegments, this.line, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
+    this.f = Array.from({ length: foam }, () => ({ u: Math.random(), z: 1.9 * Math.random() - 0.95, r: Math.random() }));
+    this.dot = new Float32Array(foam * 3);
+    this.dots = this.add(scene, THREE.Points, this.dot, new THREE.PointsMaterial({ color: 0xffffff, size: 0.13, transparent: true, opacity: 0.8, depthWrite: false }));
+  }
+  add(scene, Type, array, material) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(array, 3));
+    const o = new Type(geo, material);
+    o.frustumCulled = false;
+    o.renderOrder = 2; // after the water, which does not write depth
+    scene.add(o);
+    return o;
+  }
+  // lane(x) -> { bot, top, half, speed }; foam: null or { x0, x1, strength 0..1 }
+  update(dt, time, lane, foam) {
+    this.p.forEach((q, i) => {
+      const v = lane(q.x).speed;
+      q.x += v * dt;
+      if (q.x >= this.x1 || !(v > 0)) q.x = this.x0 + Math.random() * (v > 0 ? 0.4 : this.x1 - this.x0);
+      const xb = Math.min(this.x1, q.x + Math.max(0.05, Math.min(0.7, v * 0.12)));
+      const A = lane(q.x), B = lane(xb), o = i * 6, ok = A.top - A.bot > 0.02 && B.top - B.bot > 0.02 && A.speed > 0;
+      this.line.set(ok ? [q.x, mix(A.bot, A.top, q.s), q.z * A.half, xb, mix(B.bot, B.top, q.s), q.z * B.half] : [0, -9, 0, 0, -9, 0], o);
+    });
+    this.lines.geometry.attributes.position.needsUpdate = true;
+    this.dots.visible = Boolean(foam) && foam.strength > 0.03;
+    if (!this.dots.visible) return;
+    this.dots.material.opacity = 0.85 * Math.min(1, foam.strength);
+    this.f.forEach((q, i) => {
+      q.u += (dt * (0.4 + q.r)) / Math.max(0.5, foam.x1 - foam.x0);
+      if (q.u > 1) { q.u = 0; q.z = 1.9 * Math.random() - 0.95; }
+      const x = mix(foam.x0, foam.x1, q.u), L = lane(x), top = L.surface ?? L.top;
+      const y = top - Math.min(0.25, (top - L.bot) * 0.4) * q.r * (0.5 + 0.5 * Math.sin(6 * time + 9 * q.r)) + 0.03;
+      this.dot.set([x, y, q.z * L.half], i * 3);
+    });
+    this.dots.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
 class Gate3D {
   constructor(container, g) {
     this.container = container;
@@ -371,7 +490,7 @@ class Gate3D {
       steel: new THREE.MeshStandardMaterial({ color: 0xe0962f, metalness: 0.3, roughness: 0.5 }),
       pipe: new THREE.MeshStandardMaterial({ color: 0x5b6470, metalness: 0.4, roughness: 0.5 }),
       rubber: new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.7 }),
-      water: new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72 }),
+      water: new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72, depthWrite: false }),
     };
   }
 
@@ -392,22 +511,13 @@ class Gate3D {
     return m;
   }
 
-  // water body whose right end follows a sloping face: unit box anchored at its right end
-  addReservoir(mat, depth, leftX) {
-    const geo = new THREE.BoxGeometry(1, 1, depth);
-    geo.translate(-0.5, 0.5, 0);
-    const m = new THREE.Mesh(geo, mat);
-    this.scene.add(m);
-    return { mesh: m, set: (level, rightX) => { m.position.x = rightX; m.scale.x = Math.max(0.01, rightX - leftX); m.scale.y = Math.max(0.01, level); } };
-  }
-
   buildStructure() {
     const g = this.g;
     const s = this.scene;
     const concrete = new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.9 });
     const concreteGlass = new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.9, transparent: true, opacity: 0.18, depthWrite: false });
     const steel = new THREE.MeshStandardMaterial({ color: 0xe0962f, metalness: 0.3, roughness: 0.5 });
-    const water = new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72 });
+    const water = new THREE.MeshStandardMaterial({ color: 0x3b82c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.72, depthWrite: false });
     const box = (w, h, d, mat, x, y, z) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -435,26 +545,18 @@ class Gate3D {
     // sill (crest) under the gate when the data gives its elevation
     if (this.sillRel > 0.01) box(1.0, this.sillRel, W, concrete, 0, this.sillRel / 2, 0);
 
-    // gate leaves (one per opening) with a jet of water underneath each
+    // gate leaves (one per opening)
     this.leafH = H - this.sillRel - 0.2;
     this.leaves = leafZ.map((z) => box(LEAF_T, this.leafH, leafW - 0.05, steel, 0.25, 0, z));
-    const jetGeo = new THREE.BoxGeometry(1.0, 1, leafW - 0.05);
-    jetGeo.translate(0, 0.5, 0);
-    this.jets = leafZ.map((z) => {
-      const m = new THREE.Mesh(jetGeo, water);
-      m.position.set(0, this.sillRel, z);
-      s.add(m);
-      return m;
-    });
 
-    // upstream / downstream water bodies (unit height, scaled to depth)
-    const waterGeo = new THREE.BoxGeometry(REACH - 0.5, 1, W);
-    waterGeo.translate(0, 0.5, 0);
-    this.waterUp = new THREE.Mesh(waterGeo, water);
-    this.waterUp.position.set(-(REACH / 2 + 0.25), 0, 0);
-    this.waterDn = new THREE.Mesh(waterGeo, water);
-    this.waterDn.position.set(REACH / 2 + 0.25, 0, 0);
-    s.add(this.waterUp, this.waterDn);
+    // one continuous body of water, through the opening; sections doubled at the two leaf faces
+    const xs = [];
+    for (let i = 0; i <= 34; i++) xs.push(mix(-REACH, LEAF_X0 - 0.01, i / 34));
+    xs.push(LEAF_X0, LEAF_X1 - 0.001);
+    for (let i = 0; i <= 60; i++) xs.push(mix(LEAF_X1 + 0.01, REACH, (i / 60) ** 1.4));
+    this.xs = xs;
+    this.water = new WaterBody(s, water, xs.length);
+    this.marks = new FlowMarks(s, -REACH, REACH);
 
     // flow-direction arrow on the upstream water surface
     this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-REACH + 0.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
@@ -464,16 +566,47 @@ class Gate3D {
   setTelemetry(t) {
     const rel = (v) => Math.max(0.05, v - this.floor);
     const opens = openingsOf(t);
-    this.target = { up: rel(t.uswl), dn: t.dswl == null ? 0.01 : rel(t.dswl), open: this.leaves.map((_, i) => opens[i] ?? opens[0] ?? 0) };
+    const dn = t.dswl == null ? 0.01 : rel(t.dswl);
+    this.flowState = t.flow_state;
+    this.target = {
+      up: rel(t.uswl), dn, gate: t.level_at_gate == null ? dn : rel(t.level_at_gate), q: t.flow_per_m ?? 0,
+      open: this.leaves.map((_, i) => opens[i] ?? opens[0] ?? 0),
+    };
     if (!this.state) this.state = structuredClone(this.target);
   }
 
-  update(st, wave) {
-    this.waterUp.scale.y = st.up + wave;
-    this.waterDn.scale.y = st.dn - wave;
-    this.arrow.position.y = st.up + 0.05;
+  update(st, time, dt) {
+    this.arrow.position.y = st.up + 0.08;
     this.leaves.forEach((leaf, i) => { leaf.position.y = this.sillRel + st.open[i] + this.leafH / 2; });
-    this.jets.forEach((jet, i) => { jet.scale.y = Math.max(0.01, Math.min(st.open[i], st.up - this.sillRel)); });
+
+    const f = { up: st.up, dn: st.dn, gate: st.gate, sill: this.sillRel, open: st.open[0] ?? 0, state: this.flowState };
+    const bed = (x) => (Math.abs(x) <= 0.5 ? this.sillRel : 0);
+    const half = CH_WIDTH / 2 - 0.01;
+    const drop = Math.max(0, st.up - st.dn);
+    const rough = Math.min(1, drop / 1.5);   // turbulence grows with the head lost at the gate
+    this.water.set((i) => {
+      const x = this.xs[i];
+      const near = x > LEAF_X1 ? Math.exp(-(x - LEAF_X1) / 3) : 0;
+      const amp = x >= LEAF_X0 - 0.02 && x <= LEAF_X1 + 0.02 ? 0 : 0.012 + 0.07 * rough * near;
+      return { x, bot: bed(x), top: surfaceAt(f, x), half, amp };
+    }, time);
+
+    // the stream narrows into the opening, leaves as a jet along the bed, then spreads to full depth
+    const jetEnd = LEAF_X1 + Math.max(2, 5 * (st.dn - f.sill - f.open));
+    const lane = (x) => {
+      const bot = bed(x), surface = surfaceAt(f, x);
+      const throat = Math.min(surface, f.sill + f.open);
+      let top = surface;
+      if (f.state !== 'open') {
+        if (x < LEAF_X0) top = mix(throat, surface, smooth((LEAF_X0 - x) / Math.max(0.6, st.up - f.sill)));
+        else if (x > LEAF_X1 && f.state === 'submerged') top = mix(Math.min(surface, f.sill + f.open), surface, smooth((x - LEAF_X1) / (jetEnd - LEAF_X1)));
+      }
+      return { bot, top, surface, half, speed: st.q > 0 ? Math.min(7, st.q / Math.max(0.03, top - bot)) : 0 };
+    };
+    const [j0, j1] = jumpSpan(f);
+    const foam = f.state === 'free' ? { x0: j0, x1: j1, strength: 1 }
+      : f.state === 'submerged' ? { x0: LEAF_X1 + 0.1, x1: LEAF_X1 + 1 + 3 * rough, strength: rough } : null;
+    this.marks.update(dt, time, lane, foam);
   }
 
   resize() {
@@ -489,9 +622,12 @@ class Gate3D {
     const k = 0.08, st = this.state, tg = this.target;
     st.up += (tg.up - st.up) * k;
     st.dn += (tg.dn - st.dn) * k;
+    if (tg.gate != null) { st.gate += (tg.gate - st.gate) * k; st.q += (tg.q - st.q) * k; }
     st.open = st.open.map((o, i) => o + (tg.open[i] - o) * k);
 
-    this.update(st, Math.sin(time / 600) * 0.015);
+    const dt = Math.min(0.05, (time - (this.last ?? time)) / 1000);
+    this.last = time;
+    this.update(st, time / 1000, dt);
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -501,7 +637,7 @@ class Gate3D {
     this.ro.disconnect();
     this.io.disconnect();
     this.controls.dispose();
-    this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -537,25 +673,33 @@ class DamOutlet3D extends Dam3DBase {
     for (const z of [-0.6, 0.6]) this.addBox(0.15, 2.2, 0.15, m.concrete, 6.45, 1.1, z);
     this.addBox(0.15, 0.15, 1.35, m.concrete, 6.45, 2.2, 0);
     this.valve = this.addBox(0.12, 0.9, 1.0, m.steel, 6.3, 0.55, 0);
-    const jetGeo = new THREE.BoxGeometry(1, 1, 0.8);
-    jetGeo.translate(0.5, 0.5, 0);
-    this.jet = new THREE.Mesh(jetGeo, m.water);
-    this.jet.position.set(6.4, 0.13, 0);
-    this.scene.add(this.jet);
-    this.stream = this.addBox(2.6, 1, 1.6, m.water, 8.1, 0, 0);
-    this.reservoir = this.addReservoir(m.water, Wd, -9.5);
+    this.water = new WaterBody(this.scene, m.water, 60);      // reservoir, resting on the dam face
+    this.tail = new WaterBody(this.scene, m.water, 50);       // jet from the valve and the stream below it
+    this.marks = new FlowMarks(this.scene, 6.36, 9.5, 50, 60);
     this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-8.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
     this.scene.add(this.arrow);
   }
-  update(st, wave) {
-    const level = st.up + wave, f = Math.max(0, st.open[0]);
-    this.reservoir.set(level, this.xFace(level));
-    this.arrow.position.y = level + 0.05;
+  update(st, time, dt) {
+    const level = st.up, f = Math.max(0, st.open[0]), Wd = 6, H = this.wallH;
+    const xEnd = this.xFace(level);
+    const face = (x) => (x <= -5.5 ? 0 : (x + 5.5) * (H / 4.7));
+    this.water.set((i) => {
+      const x = mix(-9.5, xEnd, i / 59);
+      return { x, bot: face(x), top: level, half: Wd / 2 - 0.01, amp: 0.02 };
+    }, time);
+    this.arrow.position.y = level + 0.08;
     this.valve.position.y = 0.55 + f * 0.84;
-    this.jet.visible = f > 0.01;
-    this.jet.scale.set(0.3 + 2.2 * f, Math.max(0.01, 0.84 * f), 1);
-    this.stream.scale.y = 0.04 + 0.12 * f;
-    this.stream.position.y = this.stream.scale.y / 2;
+
+    // jet leaves the pipe at its invert (0.13), contracts, falls to the ground and spreads
+    const lane = (x) => {
+      const d = x - 6.36, fall = Math.min(0.13, 0.35 * d * d), run = smooth(d / 1.6);
+      const bot = 0.13 - fall;
+      const top = bot + mix(0.84 * f, 0.06 + 0.3 * f, run);
+      return { x, bot, top, half: mix(0.4, 1.1, smooth((d - 0.2) / 2)), speed: f > 0.01 ? mix(4, 2, run) * Math.sqrt(level / H) : 0, amp: 0.05 * run };
+    };
+    this.tail.mesh.visible = f > 0.01;
+    this.tail.set((i) => lane(mix(6.36, 9.5, i / 49)), time);
+    this.marks.update(dt, time, lane, f > 0.01 ? { x0: 6.9, x1: 9.4, strength: 0.4 + 0.6 * f } : null);
   }
 }
 
@@ -574,29 +718,47 @@ class RubberWeir3D extends Dam3DBase {
     tube.position.set(0, yC + r, 0);
     this.scene.add(tube);
     this.topY = yC + 2 * r;
-    this.sheet = this.addBox(1.6, 1, Wd, m.water, 0.1, 0, 0);       // overflow over the tube
-    const slopeLen = Math.hypot(4.8, yC);
-    const slope = new THREE.BoxGeometry(slopeLen, 1, Wd);
-    slope.translate(0, 0.5, 0);
-    this.slope = new THREE.Mesh(slope, m.water);
-    this.slope.rotation.z = -Math.atan2(yC, 4.8);
-    this.slope.position.set(0.7 + 2.4, yC / 2, 0);
-    this.scene.add(this.slope);
-    this.pool = this.addBox(3.6, 1, Wd, m.water, 7.4, 0, 0);
-    this.reservoir = this.addReservoir(m.water, Wd, -9.5);
+    this.r = r;
+    this.water = new WaterBody(this.scene, m.water, 200);
+    this.marks = new FlowMarks(this.scene, -9.5, 9.5, 130, 90);
     this.arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-8.8, 0, 0), 2.2, 0xffffff, 0.6, 0.4);
     this.scene.add(this.arrow);
   }
-  update(st, wave) {
-    const level = st.up + wave, d = level - this.topY;
-    this.reservoir.set(level, this.xFace(level));
-    this.arrow.position.y = level + 0.05;
-    const on = d > 0.01;
-    this.sheet.visible = this.slope.visible = this.pool.visible = on;
-    if (!on) return;
-    this.sheet.scale.y = d; this.sheet.position.y = this.topY + d / 2 - 0.05;
-    this.slope.scale.y = Math.max(0.05, d * 0.4);
-    this.pool.scale.y = Math.max(0.05, d * 0.3); this.pool.position.y = this.pool.scale.y / 2;
+  // solid surface under the water: ground, upstream face, crest, tube, downstream face
+  ground(x) {
+    const { yC, r } = this;
+    const base = x <= -4 || x >= 5.5 ? 0 : x < -0.7 ? ((x + 4) * yC) / 3.3 : x <= 0.7 ? yC : ((5.5 - x) * yC) / 4.8;
+    return Math.abs(x) < 0.75 ? Math.max(base, yC + r + r * Math.sqrt(1 - (x / 0.75) ** 2)) : base;
+  }
+  update(st, time, dt) {
+    const { topY, yC, r } = this, level = st.up, half = 3 - 0.01, N = this.water.n;
+    this.arrow.position.y = level + 0.08;
+    const head = level - topY;
+
+    if (head <= 0.02) { // held back: still water up to the face, or up to the tube
+      const v = (level - yC - r) / r;
+      const xEnd = level <= yC ? this.xFace(level) : v <= 0 ? -0.751 : -0.751 * Math.sqrt(Math.max(0, 1 - v * v));
+      this.water.set((i) => { const x = mix(-9.5, xEnd, i / (N - 1)); return { x, bot: Math.min(level, this.ground(x)), top: level, half, amp: 0.02 }; }, time);
+      this.marks.update(dt, time, () => ({ bot: 0, top: 0, half, speed: 0 }), null);
+      return;
+    }
+
+    // spilling: critical depth over the tube, then a sheet that thins as it speeds up (g = 1 in model units)
+    const dc = (2 / 3) * head, q = dc ** 1.5, E = topY + 1.5 * dc;
+    const arc = Math.max(dc, 0.5625 / r);
+    const under = (x) => (x <= 0 ? this.ground(x) : Math.max(this.ground(x), topY - (x * x) / (2 * arc)));
+    const lane = (x) => {
+      const bot = under(x);
+      if (x <= 0) { const top = mix(level, topY + dc, smooth((x + 1.8) / 1.8)); return { x, bot, top, half, q: q / (top - bot) }; }
+      const slope = (under(x + 0.02) - under(Math.max(0, x - 0.02))) / (x < 0.02 ? x + 0.02 : 0.04);
+      const v = Math.sqrt(2 * Math.max(0.5 * dc, E - bot - dc));
+      const thin = (q / v) * Math.min(3, Math.hypot(1, slope));
+      const top = bot + mix(thin, Math.max(thin, 2.2 * dc), smooth((x - 5.8) / 2)); // hydraulic jump at the toe
+      return { x, bot, top, half, q: q / (top - bot) };
+    };
+    const flow = (x) => { const L = lane(x); L.speed = 1.6 * L.q; L.amp = x < -1 ? 0.02 : x < 0.8 ? 0.005 : 0.05; return L; };
+    this.water.set((i) => flow(mix(-9.5, 9.5, i / (N - 1))), time);
+    this.marks.update(dt, time, flow, { x0: 5.2, x1: 8.8, strength: Math.min(1, 0.4 + head) });
   }
 }
 
@@ -696,6 +858,7 @@ function renderCards(telemetry) {
       ${metricRow('เปิดบาน 2', t.gate_opening2, g.min_gate_opening2 ?? g.min_gate_opening1, g.max_gate_opening2 ?? g.max_gate_opening1, goNa)}
       ${'gate_opening3' in t ? metricRow('เปิดบาน 3', t.gate_opening3, g.min_gate_opening3 ?? g.min_gate_opening1, g.max_gate_opening3 ?? g.max_gate_opening1, goNa) : ''}
       ${mg ? `<div class="flow"><span>Sill_Elev ${g.sill_elev == null ? 'N/A' : fmt(g.sill_elev) + ' m'}</span><span>Flow: <b>${esc(t.flow_regime || '–')}</b></span></div>` : ''}
+      ${t.flow_state ? `<div class="flow"><span>สภาพการไหล</span><b>${FLOW_STATES[t.flow_state]}</b></div>` : ''}
       ${mg && g.same_uswl_as ? `<div class="flow"><span>USWL เดียวกับ ${esc(g.same_uswl_as)}</span></div>` : ''}`;
   }
   for (const [name, c] of cards) { // gates removed from Excel
@@ -848,7 +1011,7 @@ function renderApiList() {
   const mg = SITE.id === 'mgate';
   if (mg) {
     rows.push(
-      [`${A}dataset.json`, 'ชุดข้อมูลทุกแถวตาม app script (เหมือนชีต Generated_Data)'],
+      [`${A}dataset.json`, 'ชุดข้อมูลทุกคู่ของ USWL และระยะเปิดบาน พร้อม DSWL ที่คำนวณได้'],
       [`${A}dataset/${example}.json`, 'ชุดข้อมูลของประตูเดียว'],
     );
   }

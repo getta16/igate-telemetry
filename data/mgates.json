@@ -6,7 +6,6 @@
   "pending": false,
   "steps": {
     "uswl": 0.5,
-    "delta_h": 0.25,
     "dswl": 0.5,
     "go1": 0.5
   },
